@@ -599,6 +599,7 @@ MANIFEST: dict[str, TestSpec] = {
         nproc=1, markers=("gpu", "core", "1gpu", "moe", "step3p7", "gemma4"), timeout=900
     ),
     "kernels/test_fused_glu.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu"), timeout=600),
+    "kernels/test_attention_sink.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu", "inkling2"), timeout=300),
     "kernels/test_inkling2_fused_residual_and_gate.py": TestSpec(
         nproc=1, markers=("gpu", "core", "1gpu", "inkling2"), timeout=900
     ),

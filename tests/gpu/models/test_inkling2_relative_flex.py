@@ -1,22 +1,21 @@
 #!/usr/bin/env python
-"""Inkling 2 on ``inkling2_relative_flex``: the tiny model's logits and parameter gradients match the eager path on a
-batch whose rows outrun the sliding window and the relative extent and one of which is left-padded, at 48 and at 300
-tokens; a packed row of three documents scores each document as that document alone, in its logits and its gradients;
-the tiny Inkling-2-Mini, whose looped layers run three times, does both at 48 tokens;
-one Inkling-2-Small attention call at 8,192 tokens runs forward and backward faster and in less memory than eager; and
-at 2,048 tokens its bf16 gradients are no further from the fp64 eager attention's than the bf16 eager attention's."""
+"""Check Inkling 2 FlexAttention outputs, gradients, warmup, time and peak CUDA memory."""
 
 import time
+from unittest.mock import patch
 
 import torch
 import transformers.models.inkling2.modeling_inkling2 as inkling2_modeling
+import triton
 
+from halo.models.attention import inkling2_relative_flex as flex_kernel
 from halo.models.attention.inkling2_relative_flex import (
     INKLING2_RELATIVE_FLEX,
     inkling2_relative_flex_attention,
     register_inkling2_relative_flex,
 )
 from halo.models.families.inkling2 import apply_inkling2_patches
+from halo.models.kernel_warmups import warm_registered_kernels
 from tests.common.harness import gpu_test_main, record_check
 from tests.common.inkling2 import excite_messages
 from tests.common.rank_log import log
@@ -59,12 +58,11 @@ def _max_gap(a: dict, b: dict) -> tuple[str, float]:
     return worst, gaps[worst]
 
 
-def check_matches_eager(length: int = LENGTH, family: str = "inkling2_text") -> None:
+def check_matches_eager(length: int = LENGTH, family: str = "inkling2_text", batch: int = 4) -> None:
     model = _model(family)
     generator = torch.Generator(device=DEV).manual_seed(1)
-    input_ids = torch.randint(3, model.config.vocab_size, (2, length), device=DEV, generator=generator)
-    attention_mask = torch.ones_like(input_ids)
-    attention_mask[1, :7] = 0
+    input_ids = torch.randint(3, model.config.vocab_size, (batch, length), device=DEV, generator=generator)
+    attention_mask = (torch.arange(length, device=DEV) >= (1 + 3 * torch.arange(batch, device=DEV))[:, None]).long()
     _use(model, "eager")
     eager_logits, eager_grads = _forward_backward(model, input_ids, attention_mask=attention_mask)
     _use(model, INKLING2_RELATIVE_FLEX)
@@ -138,6 +136,104 @@ def _time_and_peak(fn) -> tuple[float, float]:
         fn()
     torch.cuda.synchronize()
     return (time.perf_counter() - start) / 3 * 1e3, (torch.cuda.max_memory_allocated() - base) / 2**30
+
+
+def check_batched_vs_rows() -> None:
+    """Compare one batched sliding call with four single-row calls, including a row that reaches only the sink."""
+    batch, length, heads, kv_heads, dim, extent = 4, 1024, 12, 2, 64, 128
+    gen = torch.Generator(device=DEV).manual_seed(11)
+
+    def projected(nheads, width):
+        return (
+            torch.randn(batch, length, nheads, width, generator=gen, device=DEV, dtype=torch.bfloat16)
+            .transpose(1, 2)
+            .requires_grad_()
+        )
+
+    inputs = (
+        projected(heads, dim),
+        projected(kv_heads, dim),
+        projected(kv_heads, dim),
+        projected(heads, extent),
+        projected(heads, 1),
+    )
+    dy = torch.randn(batch, length, heads, dim, generator=gen, device=DEV, dtype=torch.bfloat16)
+    row = torch.arange(batch, device=DEV)[:, None]
+    index = torch.arange(length, device=DEV)
+    positions = index % (257 + 37 * row)
+    valid = (index >= 5 * row) & (row != batch - 1)
+    row_masks = list(zip(positions.split(1), valid.split(1), strict=True))
+
+    def attend(tensors, pos, mask):
+        q, k, v, bias, sinks = tensors
+        return inkling2_relative_flex_attention(
+            None,
+            q,
+            k,
+            v,
+            mask,
+            dim**-0.5,
+            sliding_window=extent,
+            position_bias=bias,
+            sinks=sinks,
+            position_ids=pos,
+        )[0]
+
+    def step(batched):
+        if batched:
+            out = attend(inputs, positions, valid)
+        else:
+            out = torch.cat(
+                [attend([t[i : i + 1] for t in inputs], pos, mask) for i, (pos, mask) in enumerate(row_masks)]
+            )
+        return out.detach(), *torch.autograd.grad(out, inputs, dy)
+
+    with patch.object(flex_kernel, "_compiled_flex", wraps=flex_kernel._compiled_flex) as compiled:
+        actual = step(True)
+    compiled.assert_called_once()
+    for arg, source in zip(compiled.call_args.args, inputs[:3], strict=True):
+        assert arg.data_ptr() == source.data_ptr() and arg.stride() == source.stride()
+    expected = step(False)
+    for got, ref in zip(actual, expected, strict=True):
+        torch.testing.assert_close(got, ref, rtol=1.6e-2, atol=2e-3)
+        assert got[-1].count_nonzero() == 0, "a sink-only row has zero output and input gradients"
+    del actual, expected
+    valid = torch.ones_like(valid)
+    row_masks = list(zip(positions.split(1), valid.split(1), strict=True))
+    for name, batched in (("row loop", False), ("batched", True)):
+        ms, gib = _time_and_peak(lambda: step(batched))
+        log(f"  B=4, S=1024, sliding fwd+bwd ({name}): {ms:.2f} ms / {gib:.3f} GiB peak")
+
+
+def check_warmed_batches() -> None:
+    """Run the tiny Small model with varying batch and sequence lengths after warming its attention."""
+    model = _model().bfloat16()
+    _use(model, INKLING2_RELATIVE_FLEX)
+    torch.compiler.reset()
+    with torch.inference_mode():
+        warm_registered_kernels(model)
+    counters = torch._dynamo.utils.counters["stats"]
+    warmed = counters["unique_graphs"]
+
+    def check_cache(*, fn, **_):
+        assert fn.module != "halo.kernels.attention_sink", f"{fn.name} compiled after warmup"
+        return False
+
+    with (
+        torch.compiler.set_stance("fail_on_recompile"),
+        patch.object(triton.knobs.runtime, "jit_cache_hook", check_cache),
+    ):
+        for batch, length in ((1, 71), (2, 256), (4, 300), (8, 199), (16, 131), (32, 129)):
+            model.zero_grad(set_to_none=True)
+            for mode in (torch.no_grad, torch.inference_mode, torch.enable_grad):
+                with mode():
+                    ids = torch.randint(3, model.config.vocab_size, (batch, length), device=DEV)
+                    mask = torch.ones(length, batch, dtype=torch.long, device=DEV).T
+                    mask[-1, :9] = 0
+                    logits = model(input_ids=ids, attention_mask=mask, use_cache=False).logits
+                    if torch.is_grad_enabled():
+                        logits.float().square().mean().backward()
+    assert counters["unique_graphs"] == warmed, "the model compiled another graph after attention warmup"
 
 
 def check_speed_and_memory() -> None:
@@ -234,13 +330,16 @@ def run(ctx) -> dict:
     apply_inkling2_patches()
     register_inkling2_relative_flex()
     checks: dict[str, bool] = {}
+    record_check(checks, "warmed_batches", check_warmed_batches)
+    torch.compiler.reset()
     record_check(checks, "matches_eager", check_matches_eager)
-    record_check(checks, "matches_eager_over_several_tiles", lambda: check_matches_eager(SEVERAL_TILES))
+    record_check(checks, "matches_eager_over_several_tiles", lambda: check_matches_eager(SEVERAL_TILES, batch=1))
     record_check(checks, "packed_documents_stay_apart", check_packed_documents_stay_apart)
     record_check(checks, "mini_matches_eager", lambda: check_matches_eager(family="inkling2_loop_text"))
     record_check(
         checks, "mini_packed_documents_stay_apart", lambda: check_packed_documents_stay_apart("inkling2_loop_text")
     )
+    record_check(checks, "batched_vs_rows", check_batched_vs_rows)
     record_check(checks, "speed_and_memory", check_speed_and_memory)
     record_check(checks, "bf16_against_fp64", check_bf16_against_fp64)
     return {"checks": checks}
