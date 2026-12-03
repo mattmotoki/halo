@@ -50,7 +50,7 @@ def _pair_norm_fwd(x, message, output, inv_rms, xr, xc, mr, mc, eps, H: tl.const
     half = tl.program_id(1)
     col = tl.arange(0, BLOCK)
     value = _load_row(x, xr, xc, row, col, H) if half == 0 else _load_row(message, mr, mc, row, col, H)
-    inv = tl.rsqrt(tl.sum(value * value, 0) / H + eps)
+    inv = 1.0 / tl.sqrt(tl.sum(value * value, 0) / H + eps)
     dest = 2 * row + half
     tl.store(inv_rms + dest, inv)
     tl.store(output + dest * H + col, value * inv, col < H)

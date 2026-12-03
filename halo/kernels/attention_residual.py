@@ -59,7 +59,7 @@ def _scores_kernel(
     k = tl.program_id(1)
     col = tl.arange(0, WIDTH).to(tl.int64)
     state = _load_state(blocks, partial, row, k, col, col < H, n_prev, br, bk, bc, pr, pc)
-    inv = tl.rsqrt(tl.sum(state * state, 0) * (1.0 / H) + eps)
+    inv = 1.0 / tl.sqrt(tl.sum(state * state, 0) / H + eps)
     state *= inv
     slot = row * (n_prev + 1) + k
     tl.store(inv_rms + slot, inv)
