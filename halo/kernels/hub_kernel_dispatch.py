@@ -107,12 +107,12 @@ def _capture_fell_back(dispatched, torch_function) -> bool | None:
     return None
 
 
-def _warn_if_torch_captured(dispatched, torch_function, func_name: str, package: str) -> None:
+def _warn_if_torch_captured(fell_back: bool | None, func_name: str, package: str) -> None:
     try:
         installed = importlib.util.find_spec(package) is not None
     except (ImportError, ValueError):
         installed = False
-    if installed and _capture_fell_back(dispatched, torch_function):
+    if installed and fell_back:
         warn_once(
             logger,
             _warned_torch_captures,
@@ -151,7 +151,8 @@ def ensure_device_aware_kernel_dispatch() -> None:
 
         def decorator(torch_function):
             dispatched = original_decorator(torch_function)
-            _warn_if_torch_captured(dispatched, torch_function, func_name, package)
+            fell_back = _capture_fell_back(dispatched, torch_function)
+            _warn_if_torch_captured(fell_back, func_name, package)
 
             fixup = _CPU_FALLBACK_FIXUPS.get(func_name)
 
@@ -164,6 +165,7 @@ def ensure_device_aware_kernel_dispatch() -> None:
                     return torch_function(*args, **kwargs)
                 return dispatched(*args, **kwargs)
 
+            device_aware.uses_cuda_package = fell_back is False
             return device_aware
 
         return decorator

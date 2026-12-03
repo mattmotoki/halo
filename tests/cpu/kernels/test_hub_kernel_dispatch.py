@@ -4,6 +4,7 @@ every CPU forward of a conv/linear-attention family raises ``Expected x.is_cuda(
 import os
 import subprocess
 import sys
+from types import ModuleType
 
 import pytest
 import torch
@@ -52,6 +53,21 @@ def test_tensorless_call_reaches_the_captured_implementation():
         return n * 2
 
     assert probe(21) == 42
+
+
+@pytest.mark.parametrize("provided", (False, True))
+def test_cuda_package_flag_matches_the_implementation_captured(monkeypatch, provided):
+    package = ModuleType("halo_probe_package")
+    if provided:
+        package.probe = lambda x: x + 1
+    monkeypatch.setitem(sys.modules, package.__name__, package)
+
+    @hub_kernels.use_kernel_func_from_hub_with_fallback("probe", package.__name__)
+    def probe(x):
+        return x
+
+    assert probe.uses_cuda_package is provided
+    assert probe(4) == 4 + int(provided)
 
 
 def test_cpu_delta_rule_restarts_recurrent_state_per_document():

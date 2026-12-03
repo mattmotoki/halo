@@ -22,7 +22,7 @@ from halo.models.segment_markers import positions_restart
 from halo.models.upstream.upstream_guard import takes_legacy_cache_names, verify_upstream_parameters
 
 if torch.version.cuda is not None:
-    from halo.kernels import attention_residual, message_gate
+    from halo.kernels import attention_residual, message_gate, short_conv
 
 _UNWEIGHTED_NORMS = (inkling2_modeling.Inkling2UnweightedRMSNorm, inkling2_loop_modeling.Inkling2LoopUnweightedRMSNorm)
 _ATTENTION_RESIDUALS = (
@@ -31,6 +31,14 @@ _ATTENTION_RESIDUALS = (
     inkling2_loop_modeling.Inkling2LoopMessageAttentionResidual,
 )
 _RESIDUAL_DTYPES = (torch.bfloat16, torch.float32)
+_STATIC_CONVOLUTIONS = (
+    inkling2_modeling.Inkling2ShortConvolution,
+    inkling2_loop_modeling.Inkling2LoopShortConvolution,
+)
+_DYNAMIC_CONVOLUTIONS = (
+    inkling2_modeling.Inkling2DynamicShortConvolution,
+    inkling2_loop_modeling.Inkling2LoopDynamicShortConvolution,
+)
 
 # ``Inkling2TopKRouter``'s renormalization floor.
 _TOPK_WEIGHT_NORM_EPS = 1e-20
@@ -246,12 +254,46 @@ def _layer_crossing_taps(convolution, hidden_states: torch.Tensor) -> tuple[tupl
     return taps
 
 
-def _short_convolution_forward(upstream):
-    """On a packed row, the upstream convolution less the taps that reach into the previous document; a row holding
-    one document runs the upstream forward."""
+def _uses_fused_convolution(hidden_states, cache, kwargs):
+    return (
+        hidden_states.is_cuda
+        and torch.version.cuda is not None
+        and cache is None
+        and kwargs.get("seq_idx") is None
+        and uses_inkling2_fused_residual()
+    )
+
+
+def _convolution_positions(module, hidden_states):
+    positions = getattr(module, "document_positions", None)
+    if positions is None or positions.ndim != 2:
+        return None
+    if positions.shape[0] == hidden_states.shape[0] == 1:
+        return positions
+    # Preserve the packed-row refusal for batched or broadcast positions.
+    _layer_crossing_taps(module, hidden_states)
+    return None
+
+
+def _short_convolution_forward(upstream, causal_conv):
+    """Apply the uncached token-major convolution or isolate packed documents in the upstream convolution."""
 
     @takes_legacy_cache_names
     def forward(self, hidden_states, dynamic_input=None, cache=None, conv_mask=None, cache_offset=0, **kwargs):
+        if _uses_fused_convolution(hidden_states, cache, kwargs) and getattr(self.conv1d, "_hf_hook", None) is None:
+            weight = self.conv1d.weight.squeeze(1)
+            # The torch fallback rounds the convolution to its weight dtype and honors cuDNN precision and autocast.
+            if getattr(causal_conv, "uses_cuda_package", False) or (
+                weight.dtype == torch.float32
+                and not torch.backends.cudnn.allow_tf32
+                and not torch.is_autocast_enabled("cuda")
+            ):
+                positions = _convolution_positions(self, hidden_states)
+                output = short_conv.fused_short_conv(
+                    hidden_states, weight, self.conv1d.bias, conv_mask, positions, allow_fallback=True
+                )
+                if output is not None:
+                    return output
         taps = () if cache is not None else _layer_crossing_taps(self, hidden_states)
         if not taps:
             return upstream(
@@ -267,7 +309,7 @@ def _short_convolution_forward(upstream):
         residual = hidden_states.float()
         context = inkling2_modeling.apply_mask_to_padding_states(residual, conv_mask).transpose(1, 2)
         weight = self.conv1d.weight.squeeze(1)
-        out = inkling2_modeling.causal_conv1d_fn(context, weight, self.conv1d.bias)
+        out = causal_conv(context, weight, self.conv1d.bias)
         # Output t sums weight[:, K - 1 - lag] * x[t - lag]; remove the terms whose source token is another document's.
         for lag, tokens in taps:
             leaked = weight[:, self.conv_kernel_size - 1 - lag, None] * context[0][:, tokens - lag]
@@ -279,13 +321,29 @@ def _short_convolution_forward(upstream):
 
 
 def _dynamic_short_convolution_forward(upstream):
-    """On a packed row, the upstream convolution with each tap's weight zeroed where it reaches into the previous
-    document; a row holding one document runs the upstream forward."""
+    """Project per-head taps through their module and restrict their reach to the current document."""
 
     @takes_legacy_cache_names
     def forward(self, hidden_states, dynamic_input, cache=None, conv_mask=None, cache_offset=0, **kwargs):
+        projected = None
+        if _uses_fused_convolution(hidden_states, cache, kwargs):
+            positions = _convolution_positions(self, hidden_states)
+            projected = self.weight_proj(dynamic_input).view(
+                *hidden_states.shape[:2], self.num_heads, self.conv_kernel_size
+            )
+            output = short_conv.fused_short_conv(
+                hidden_states,
+                self.static_weight,
+                None,
+                conv_mask,
+                positions,
+                dynamic_weights=projected,
+                allow_fallback=True,
+            )
+            if output is not None:
+                return output
         taps = () if cache is not None else _layer_crossing_taps(self, hidden_states)
-        if not taps:
+        if projected is None and not taps:
             return upstream(
                 self,
                 hidden_states,
@@ -298,13 +356,14 @@ def _dynamic_short_convolution_forward(upstream):
         kernel_size = self.conv_kernel_size
         input_dtype = hidden_states.dtype
         batch_size, seq_len, hidden_size = hidden_states.shape
-        dynamic_weights = self.weight_proj(dynamic_input).float()
+        dynamic_weights = (projected if projected is not None else self.weight_proj(dynamic_input)).float()
         dynamic_weights = dynamic_weights.view(batch_size, seq_len, self.num_heads, 1, kernel_size)
         weights = self.static_weight.float().T.view(self.num_heads, -1, kernel_size) + dynamic_weights
         # The tap at lag l reads the token l back, which is in this token's document only while l <= its position.
-        positions = self.document_positions[0]
-        reach = positions[:, None] >= torch.arange(kernel_size, device=positions.device)
-        weights = weights * reach[None, :, None, None, :]
+        if taps:
+            positions = self.document_positions[0]
+            reach = positions[:, None] >= torch.arange(kernel_size, device=positions.device)
+            weights = weights * reach[None, :, None, None, :]
 
         residual = hidden_states.float()
         context = inkling2_modeling.apply_mask_to_padding_states(residual, conv_mask).transpose(1, 2)
@@ -359,7 +418,9 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
     patch_layer_forward(
         cls("RelativePositionBias"), _relative_position_bias_forward(upstream["relative_position_bias"])
     )
-    patch_layer_forward(cls("ShortConvolution"), _short_convolution_forward(upstream["short_convolution"]))
+    patch_layer_forward(
+        cls("ShortConvolution"), _short_convolution_forward(upstream["short_convolution"], modeling.causal_conv1d_fn)
+    )
     patch_layer_forward(
         cls("DynamicShortConvolution"), _dynamic_short_convolution_forward(upstream["dynamic_short_convolution"])
     )
@@ -372,7 +433,7 @@ def _warm_residuals(model: nn.Module) -> None:
     """Warm each CUDA width and projection layout once, including the fp32 states produced inside the decoder."""
     if not torch.cuda.is_available() or torch.version.cuda is None or not uses_inkling2_fused_residual():
         return
-    residuals, gates = set(), set()
+    residuals, gates, convolutions = set(), set(), set()
     for module in model.modules():
         if isinstance(module, _ATTENTION_RESIDUALS):
             query = module.query
@@ -390,12 +451,28 @@ def _warm_residuals(model: nn.Module) -> None:
                 gates.add((*layout, torch.bfloat16, torch.bfloat16))
                 # FSDP2 can run all three projections in bf16 over fp32 masters.
                 gates.add((device, down.shape[-1] // 2, torch.bfloat16, torch.bfloat16, torch.bfloat16))
+        elif isinstance(module, _STATIC_CONVOLUTIONS + _DYNAMIC_CONVOLUTIONS):
+            dynamic = isinstance(module, _DYNAMIC_CONVOLUTIONS)
+            weight = module.static_weight if dynamic else module.conv1d.weight
+            if weight.device.type in ("cpu", "cuda") and weight.dtype in _RESIDUAL_DTYPES:
+                device = weight.device if weight.is_cuda else torch.device("cuda")
+                hidden = weight.shape[-1] if dynamic else weight.shape[0]
+                heads = module.num_heads if dynamic else 0
+                bias = not dynamic and module.conv1d.bias is not None
+                # FSDP can cast the parameters to bf16 after the loader warms their fp32 layout.
+                for dtype in {weight.dtype, torch.bfloat16}:
+                    convolutions.add((device, hidden, module.conv_kernel_size, dtype, heads, bias))
     for device, hidden, query_dtype in residuals:
         for blocks, partial in itertools.product(_RESIDUAL_DTYPES, repeat=2):
             attention_residual.warm_attention_residual(device, hidden, blocks, partial, query_dtype)
     for device, hidden, down, forget, gain in gates:
         for state, message in itertools.product(_RESIDUAL_DTYPES, repeat=2):
             message_gate.warm_message_gate_kernels(device, hidden, state, message, down, forget, gain)
+    for device, hidden, kernel, weight, heads, bias in convolutions:
+        for state, projected in itertools.product(_RESIDUAL_DTYPES, _RESIDUAL_DTYPES if heads else (None,)):
+            short_conv.warm_short_conv(
+                device, hidden, kernel, state, weight, num_heads=heads, dynamic_dtype=projected, bias=bias
+            )
 
 
 def apply_inkling2_patches() -> None:

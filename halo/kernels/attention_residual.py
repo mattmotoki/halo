@@ -9,6 +9,10 @@ from torch.autograd.function import once_differentiable
 
 # One binary serves every decoder layer and loop pass, including the first call with no finished blocks.
 _BLOCK_LANES = 16
+_QUERY_LANES = 8
+_SOFTMAX_ROWS = 8
+_HIDDEN_TILE = 512
+_MIX_QUERIES = 4
 _MAX_HIDDEN = 8192
 _DTYPES = (torch.bfloat16, torch.float32)
 _QUERY_GRAD_ROWS = 32
@@ -41,13 +45,13 @@ def _scores_kernel(
     n_queries,
     eps,
     scale,
-    br,
-    bk,
-    bc,
-    pr,
-    pc,
-    qr,
-    qc,
+    br: tl.int64,
+    bk: tl.int64,
+    bc: tl.int64,
+    pr: tl.int64,
+    pc: tl.int64,
+    qr: tl.int64,
+    qc: tl.int64,
     H: tl.constexpr,
     WIDTH: tl.constexpr,
 ):
@@ -64,6 +68,40 @@ def _scores_kernel(
         tl.store(scores + slot * n_queries + q, tl.sum(state * query, 0) * scale)
 
 
+@triton.jit(do_not_specialize=("rows", "n_prev", "n_queries"))
+def _softmax_kernel(
+    scores,
+    weights,
+    ds,
+    projection,
+    rows,
+    n_prev,
+    n_queries,
+    scale,
+    ROWS: tl.constexpr,
+    K: tl.constexpr,
+    Q: tl.constexpr,
+):
+    row = tl.program_id(0).to(tl.int64) * ROWS + tl.arange(0, ROWS)
+    k = tl.arange(0, K)
+    q = tl.arange(0, Q)
+    slot = row[:, None] * (n_prev + 1) + k[None, :]
+    offsets = slot[:, :, None] * n_queries + q[None, None, :]
+    valid = (row[:, None] < rows) & (k[None, :] <= n_prev)
+    active = valid[:, :, None] & (q[None, None, :] < n_queries)
+    score = tl.load(scores + offsets, active, other=0.0)
+    peak = tl.max(tl.where(k[None, :, None] <= n_prev, score, -float("inf")), 1)
+    numerator = tl.where(k[None, :, None] <= n_prev, tl.exp(score - peak[:, None, :]), 0.0)
+    w = numerator / tl.sum(numerator, 1)[:, None, :]
+    if ds is not None:
+        grad = tl.load(weights + offsets, active, other=0.0)
+        dlogit = w * (grad - tl.sum(w * grad, 1)[:, None, :])
+        tl.store(ds + offsets, dlogit * scale, active)
+        # dot(u, du) = sum_q(w * dot(u, dy) + dlogit * score) for the normalized state u.
+        tl.store(projection + slot, tl.sum(w * grad + tl.where(dlogit == 0.0, 0.0, dlogit * score), 2), valid)
+    tl.store(weights + offsets, w, active)
+
+
 @triton.jit(
     do_not_specialize=("n_prev", "n_queries", *_STATE_STRIDES),
     do_not_specialize_on_alignment=("blocks", "partial"),
@@ -72,42 +110,33 @@ def _mix_kernel(
     blocks,
     partial,
     inv_rms,
-    scores,
     weights,
     output,
     n_prev,
     n_queries,
-    br,
-    bk,
-    bc,
-    pr,
-    pc,
+    br: tl.int64,
+    bk: tl.int64,
+    bc: tl.int64,
+    pr: tl.int64,
+    pc: tl.int64,
     H: tl.constexpr,
-    K: tl.constexpr,
     TILE: tl.constexpr,
+    Q: tl.constexpr,
 ):
-    row = tl.program_id(0).to(tl.int64)
-    tile = tl.program_id(1)
-    col = (tile * TILE + tl.arange(0, TILE)).to(tl.int64)
-    k = tl.arange(0, K).to(tl.int64)
-    x = tl.load(
-        blocks + row * br + k[:, None] * bk + col[None, :] * bc,
-        (k[:, None] < n_prev) & (col[None, :] < H),
-        other=0.0,
-    ).to(tl.float32)
-    last = tl.load(partial + row * pr + col * pc, col < H, other=0.0).to(tl.float32)
-    slots = row * (n_prev + 1) + k
-    inv = tl.load(inv_rms + slots, k <= n_prev, other=0.0)
-    u = tl.where(k[:, None] == n_prev, last[None, :], x) * inv[:, None]
-    for q in range(n_queries):
-        offsets = slots * n_queries + q
-        score = tl.load(scores + offsets, k <= n_prev, other=-float("inf"))
-        numerator = tl.exp(score - tl.max(score, 0))
-        w = numerator / tl.sum(numerator, 0)
-        if tile == 0:
-            tl.store(weights + offsets, w, k <= n_prev)
-        y = tl.sum(w[:, None] * u, 0)
-        tl.store(output + (row * n_queries + q) * H + col, y, col < H)
+    tile = tl.program_id(0).to(tl.int64)
+    row = tile // tl.cdiv(H, TILE)
+    col = (tile % tl.cdiv(H, TILE) * TILE + tl.arange(0, TILE)).to(tl.int64)
+    q = tl.program_id(1) * Q + tl.arange(0, Q)
+    slot = row * (n_prev + 1)
+    y = tl.full((Q, TILE), 0.0, tl.float32)
+    for k in range(n_prev + 1):
+        x = _load_state(blocks, partial, row, k, col, col < H, n_prev, br, bk, bc, pr, pc)
+        u = x * tl.load(inv_rms + slot + k)
+        w = tl.load(weights + (slot + k) * n_queries + q, q < n_queries, other=0.0)
+        y += w[:, None] * u[None, :]
+    tl.store(
+        output + (row * n_queries + q[:, None]) * H + col[None, :], y, (q[:, None] < n_queries) & (col[None, :] < H)
+    )
 
 
 @triton.jit(
@@ -122,14 +151,14 @@ def _weight_grad_kernel(
     dw,
     n_prev,
     n_queries,
-    br,
-    bk,
-    bc,
-    pr,
-    pc,
-    gr,
-    gq,
-    gc,
+    br: tl.int64,
+    bk: tl.int64,
+    bc: tl.int64,
+    pr: tl.int64,
+    pc: tl.int64,
+    gr: tl.int64,
+    gq: tl.int64,
+    gc: tl.int64,
     H: tl.constexpr,
     WIDTH: tl.constexpr,
 ):
@@ -155,56 +184,44 @@ def _state_grad_kernel(
     inv_rms,
     weights,
     dy,
-    dw,
     ds,
+    projection,
     db,
     dp,
     write_db: tl.int1,
     write_dp: tl.int1,
-    write_ds: tl.int1,
     n_prev,
     n_queries,
-    scale,
-    br,
-    bk,
-    bc,
-    pr,
-    pc,
-    qr,
-    qc,
-    gr,
-    gq,
-    gc,
+    br: tl.int64,
+    bk: tl.int64,
+    bc: tl.int64,
+    pr: tl.int64,
+    pc: tl.int64,
+    qr: tl.int64,
+    qc: tl.int64,
+    gr: tl.int64,
+    gq: tl.int64,
+    gc: tl.int64,
     H: tl.constexpr,
-    WIDTH: tl.constexpr,
-    K: tl.constexpr,
+    TILE: tl.constexpr,
 ):
-    row = tl.program_id(0).to(tl.int64)
-    k = tl.program_id(1)
-    col = tl.arange(0, WIDTH).to(tl.int64)
-    ks = tl.arange(0, K)
-    first = row * (n_prev + 1)
-    write_dx = ((k < n_prev) & write_db) | ((k == n_prev) & write_dp)
-    du = tl.full((WIDTH,), 0, tl.float32)
-    for q in range(n_queries):
-        all_offsets = (first + ks) * n_queries + q
-        all_w = tl.load(weights + all_offsets, ks <= n_prev, other=0.0)
-        all_dw = tl.load(dw + all_offsets, ks <= n_prev, other=0.0)
-        offset = (first + k) * n_queries + q
-        w = tl.load(weights + offset)
-        # Apply the score scale here for both the state and query derivatives.
-        ds_scaled = scale * (w * (tl.load(dw + offset) - tl.sum(all_w * all_dw, 0)))
-        if write_ds:
-            tl.store(ds + offset, ds_scaled)
-        if write_dx:
+    tile = tl.program_id(0)
+    row_and_block = tile // tl.cdiv(H, TILE)
+    row = (row_and_block // (n_prev + 1)).to(tl.int64)
+    k = row_and_block % (n_prev + 1)
+    col = (tile % tl.cdiv(H, TILE) * TILE + tl.arange(0, TILE)).to(tl.int64)
+    if ((k < n_prev) & write_db) | ((k == n_prev) & write_dp):
+        slot = row * (n_prev + 1) + k
+        du = tl.full((TILE,), 0, tl.float32)
+        for q in range(n_queries):
             grad = tl.load(dy + row * gr + q * gq.to(tl.int64) + col * gc, col < H, other=0.0)
             query = tl.load(queries + q * qr.to(tl.int64) + col * qc, col < H, other=0.0).to(tl.float32)
+            w = tl.load(weights + slot * n_queries + q)
+            ds_scaled = tl.load(ds + slot * n_queries + q)
             du += w * grad + ds_scaled * query
-    if write_dx:
         x = _load_state(blocks, partial, row, k, col, col < H, n_prev, br, bk, bc, pr, pc)
-        inv = tl.load(inv_rms + first + k)
-        u = x * inv
-        dx = inv * (du - u * (tl.sum(u * du, 0) * (1.0 / H)))
+        inv = tl.load(inv_rms + slot)
+        dx = inv * (du - (x * inv) * (tl.load(projection + slot) * (1.0 / H)))
         if k < n_prev:
             tl.store(db + (row * n_prev + k) * H + col, dx, col < H)
         else:
@@ -224,11 +241,11 @@ def _query_grad_kernel(
     rows,
     n_prev,
     n_queries,
-    br,
-    bk,
-    bc,
-    pr,
-    pc,
+    br: tl.int64,
+    bk: tl.int64,
+    bc: tl.int64,
+    pr: tl.int64,
+    pc: tl.int64,
     H: tl.constexpr,
     ROWS: tl.constexpr,
     COLS: tl.constexpr,
@@ -284,7 +301,7 @@ def _supports_attention_residual(blocks: torch.Tensor, partial: torch.Tensor, qu
         and blocks.shape[-1] == partial.shape[-1]
         and queries.ndim == 2
         and queries.shape[1] == partial.shape[-1]
-        and 0 < queries.shape[0] <= 8
+        and 0 < queries.shape[0] <= _QUERY_LANES
         and blocks.shape[-2] < _BLOCK_LANES
         and partial.shape[-1] <= _MAX_HIDDEN
         and _row_stride(blocks, 2) is not None
@@ -318,28 +335,41 @@ class _AttentionResidual(torch.autograd.Function):
             hidden,
             triton.next_power_of_2(hidden),
         )
-        _mix_kernel[(rows, triton.cdiv(hidden, 128))](
+        _softmax_kernel[(triton.cdiv(rows, _SOFTMAX_ROWS),)](
+            scores,
+            weights,
+            None,
+            None,
+            rows,
+            n_prev,
+            n_queries,
+            scale,
+            _SOFTMAX_ROWS,
+            _BLOCK_LANES,
+            _QUERY_LANES,
+        )
+        query_tile = 1 if n_queries == 1 else _MIX_QUERIES
+        _mix_kernel[(rows * triton.cdiv(hidden, _HIDDEN_TILE), triton.cdiv(n_queries, query_tile))](
             blocks,
             partial,
             inv,
-            scores,
             weights,
             output,
             n_prev,
             n_queries,
             *strides,
             hidden,
-            _BLOCK_LANES,
-            128,
+            _HIDDEN_TILE,
+            query_tile,
         )
-        ctx.save_for_backward(blocks, partial, queries, inv, weights)
+        ctx.save_for_backward(blocks, partial, queries, inv, scores)
         ctx.strides, ctx.scale = strides, scale
         return output
 
     @staticmethod
     @once_differentiable
     def backward(ctx, dy):
-        blocks, partial, queries, inv, weights = ctx.saved_tensors
+        blocks, partial, queries, inv, scores = ctx.saved_tensors
         with torch.cuda.device_of(partial):
             n_prev, hidden = blocks.shape[-2:]
             rows = inv.shape[0]
@@ -350,7 +380,7 @@ class _AttentionResidual(torch.autograd.Function):
             grad_strides = (_row_stride(dy, 2), *dy.stride()[-2:])
             grid = (rows, n_prev + 1)
             width = triton.next_power_of_2(hidden)
-            dw = torch.empty_like(weights)
+            dw = torch.empty_like(scores)
             _weight_grad_kernel[grid](
                 blocks,
                 partial,
@@ -367,32 +397,44 @@ class _AttentionResidual(torch.autograd.Function):
             need_b, need_p, need_q = ctx.needs_input_grad[:3]
             db = blocks.new_empty(blocks.shape) if need_b else None
             dp = partial.new_empty(partial.shape) if need_p else None
-            ds = torch.empty_like(weights) if need_q else None
-            # A frozen input passes an unused pointer of the same dtype to retain the warmed signature.
-            _state_grad_kernel[grid](
-                blocks,
-                partial,
-                queries,
-                inv,
-                weights,
-                dy,
+            ds = torch.empty_like(scores)
+            projection = torch.empty_like(inv)
+            # Each tile owns its dw entries and replaces them with the corresponding weights.
+            _softmax_kernel[(triton.cdiv(rows, _SOFTMAX_ROWS),)](
+                scores,
                 dw,
-                ds if need_q else dw,
-                db if need_b else blocks,
-                dp if need_p else partial,
-                need_b,
-                need_p,
-                need_q,
+                ds,
+                projection,
+                rows,
                 n_prev,
                 n_queries,
                 ctx.scale,
-                *ctx.strides,
-                *queries.stride(),
-                *grad_strides,
-                hidden,
-                width,
+                _SOFTMAX_ROWS,
                 _BLOCK_LANES,
+                _QUERY_LANES,
             )
+            if need_b or need_p:
+                _state_grad_kernel[(rows * (n_prev + 1) * triton.cdiv(hidden, _HIDDEN_TILE),)](
+                    blocks,
+                    partial,
+                    queries,
+                    inv,
+                    dw,
+                    dy,
+                    ds,
+                    projection,
+                    db if need_b else blocks,
+                    dp if need_p else partial,
+                    need_b,
+                    need_p,
+                    n_prev,
+                    n_queries,
+                    *ctx.strides,
+                    *queries.stride(),
+                    *grad_strides,
+                    hidden,
+                    _HIDDEN_TILE,
+                )
             dq = None
             if need_q:
                 splits = triton.cdiv(rows, _QUERY_GRAD_ROWS)
@@ -451,5 +493,7 @@ def warm_attention_residual(device, hidden, block_dtype, partial_dtype, query_dt
         blocks = torch.zeros(1, 1, hidden, device=device, dtype=block_dtype, requires_grad=True)
         partial = torch.zeros(1, hidden, device=device, dtype=partial_dtype, requires_grad=True)
         queries = torch.zeros(1, hidden, device=device, dtype=query_dtype, requires_grad=True)
+        with torch.no_grad():
+            fused_attention_residual(blocks, partial, queries.expand(_MIX_QUERIES, -1), 1e-6)
         output = fused_attention_residual(blocks, partial, queries, 1e-6)
         torch.autograd.grad(output, (blocks, partial, queries), torch.ones_like(output))

@@ -107,7 +107,7 @@ def _saved_residual_storage():
 
     with torch.autograd.graph.saved_tensors_hooks(pack, lambda x: x):
         fused_attention_residual(blocks, partial, queries, 1e-6).sum().backward()
-    # At most one fp32 inverse RMS and one weight per query and state.
+    # At most one fp32 inverse RMS per state and one logit per query and state.
     assert sum(extra) <= 4 * 17 * 9 * (1 + 3), f"saved {sum(extra)} bytes beside the inputs"
 
 
