@@ -152,6 +152,15 @@ def build_chat_row_processor(
     return process_row
 
 
+def finalize_text_input_ids(ids: list[int], eos_id: int | None, max_length: int | None) -> list[int]:
+    """Truncate when capped, reserving one slot for the appended EOS."""
+    if max_length is not None:
+        cap = max_length - (eos_id is not None)
+        if len(ids) > cap:
+            ids = ids[:cap]
+    return ids if eos_id is None else ids + [eos_id]
+
+
 def build_text_row_processor(
     tokenizer: PreTrainedTokenizer,
     max_length: int,
@@ -169,14 +178,7 @@ def build_text_row_processor(
         if not isinstance(text, str) or not text:
             return build_rejection_row()
         ids = tokenizer(text, add_special_tokens=False, truncation=False)["input_ids"]
-        add_eos = append_eos and eos_id is not None
-        # Reserve the last slot for EOS before appending, so an at/over-max_length doc keeps its EOS.
-        if truncate:
-            cap = max_length - 1 if add_eos else max_length
-            if len(ids) > cap:
-                ids = ids[:cap]
-        if add_eos:
-            ids = ids + [eos_id]
+        ids = finalize_text_input_ids(ids, eos_id if append_eos else None, max_length if truncate else None)
         return {"input_ids": ids, "attention_mask": [1] * len(ids)}
 
     return process_row

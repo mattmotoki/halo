@@ -2,15 +2,17 @@
 
 import functools
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
+import pyarrow as pa
+import pyarrow.compute as pc
 import torch
 from datasets import Dataset, Features
 from jinja2 import TemplateError
 from PIL import UnidentifiedImageError
 from PIL.Image import DecompressionBombError
-from transformers import AutoConfig, PreTrainedTokenizer
+from transformers import AutoConfig, PreTrainedTokenizer, PreTrainedTokenizerFast
 
 from halo.data.completion_spans import (
     PACKED_SPAN_POLICY,
@@ -21,11 +23,22 @@ from halo.data.completion_spans import (
     resolve_span_bounds,
 )
 from halo.data.conversation import TEMPLATE_COLUMN_KNOBS, reject_unsupported_media_parts, resolve_json_value
-from halo.data.pipeline.coordinated_map import coordinated_filter, coordinated_map, resolve_map_num_proc
-from halo.data.pipeline.rejected_rows import is_valid_example, report_rejected_rows
-from halo.data.pipeline.text_rows import build_chat_row_processor, build_text_row_processor, text_render_kwargs
+from halo.data.pipeline.coordinated_map import (
+    coordinated_filter,
+    coordinated_map,
+    coordinated_pack,
+    resolve_map_num_proc,
+)
+from halo.data.pipeline.rejected_rows import build_rejection_row, is_valid_example, report_rejected_rows
+from halo.data.pipeline.text_rows import (
+    build_chat_row_processor,
+    build_text_row_processor,
+    finalize_text_input_ids,
+    text_render_kwargs,
+)
 from halo.data.pipeline.vlm_rows import build_vlm_history
 from halo.data.preprocessed.metadata import PreprocessingConfig
+from halo.data.preprocessed.text_packing import pack_text_bfd
 from halo.data.turn_markers import resolve_eos_token_ids, tokenize_response_template
 from halo.data.vlm_render import (
     VLM_GRID_COLUMNS,
@@ -34,6 +47,7 @@ from halo.data.vlm_render import (
     resolve_image_token_ids,
     run_vlm_processor,
 )
+from halo.env import env_pinned
 from halo.kernels.logprobs import LABEL_IGNORE_INDEX
 from halo.model_loading.model_preparation import find_generation_config
 from halo.model_loading.tokenizer_backend import install_processor_backend, resolve_tokenizer_backend
@@ -59,6 +73,10 @@ _VLM_ROW_DATA_ERRORS = (
 
 # Rows the fully-masked-labels refusal probes at each end of a baked split.
 _LABEL_PROBE_ROWS = 64
+_TEXT_REJECTION_CAUSE = (
+    "a wrong field name (check conversation_field / text_field) or an "
+    "assistant_message_template that does not match the rendered assistant turn"
+)
 
 
 def _completion_only_labels(
@@ -103,25 +121,17 @@ def resolve_label_eos_token_ids(config: PreprocessingConfig, tokenizer: PreTrain
     return resolve_eos_token_ids(tokenizer, hf_config, generation_config)
 
 
-def _drop_rejected_rows(
-    tokenized: Dataset,
+def _report_rejections(
+    original_len: int,
+    filtered_len: int,
     config: PreprocessingConfig,
     split_name: str,
     *,
-    stage: str,
-    cause: str,
-    context: str,
-) -> Dataset:
+    stage: str = "tokenization",
+    cause: str = _TEXT_REJECTION_CAUSE,
+    context: str | None = None,
+) -> None:
     """Refuses a split that lost every row: a config error, and ``cause`` names the ones that apply to ``stage``."""
-    original_len = len(tokenized)
-    tokenized = coordinated_filter(
-        tokenized,
-        is_valid_example,
-        desc=f"filtering {split_name}",
-        num_proc=resolve_map_num_proc(config.num_proc),
-    )
-    filtered_len = len(tokenized)
-
     if original_len > 0 and filtered_len == 0:
         raise ValueError(
             f"Every example in the '{split_name}' split was dropped during {stage} "
@@ -129,8 +139,27 @@ def _drop_rejected_rows(
             f"Inspect one raw example against the config."
         )
 
+    context = context or f"tokenization of '{split_name}' (rows over max_length={config.max_length})"
     report_rejected_rows(original_len, filtered_len, context)
-    return tokenized
+
+
+def _drop_rejected_rows(
+    tokenized: Dataset,
+    config: PreprocessingConfig,
+    split_name: str,
+    *,
+    stage: str = "tokenization",
+    cause: str = _TEXT_REJECTION_CAUSE,
+    context: str | None = None,
+) -> Dataset:
+    filtered = coordinated_filter(
+        tokenized,
+        is_valid_example,
+        desc=f"filtering {split_name}",
+        num_proc=resolve_map_num_proc(config.num_proc),
+    )
+    _report_rejections(len(tokenized), len(filtered), config, split_name, stage=stage, cause=cause, context=context)
+    return filtered
 
 
 def _reject_fully_masked_labels(tokenized: Dataset, split_name: str) -> None:
@@ -171,6 +200,107 @@ def _row_processor(
         eos_token_ids=eos_token_ids,
         **text_render_kwargs(config),
     )
+
+
+def supports_batched_text_tokenization(tokenizer: PreTrainedTokenizer) -> bool:
+    """Whether the tokenizer shares the fast backend's scalar and batch encoding path."""
+    tokenizer_type = type(tokenizer)
+    return (
+        tokenizer_type.__module__.startswith("transformers.")
+        and issubclass(tokenizer_type, PreTrainedTokenizerFast)
+        and not hasattr(tokenizer, "_switch_to_input_mode")
+        and all(
+            getattr(getattr(tokenizer, method, None), "__func__", None) is getattr(PreTrainedTokenizerFast, method)
+            for method in (
+                "__call__",
+                "_encode_plus",
+                "_convert_encoding",
+                "_get_padding_truncation_strategies",
+                "set_truncation_and_padding",
+            )
+        )
+    )
+
+
+def _tokenize_texts(
+    texts: list[str], tokenizer: PreTrainedTokenizer, eos_id: int | None, max_length: int | None = None
+) -> list[list[int]]:
+    if not texts:
+        return []
+    backend = tokenizer.backend_tokenizer
+    # Match the fast HF call's unpadded, untruncated raw encode. This path does not need offsets.
+    backend.no_padding()
+    backend.no_truncation()
+    backend.encode_special_tokens = tokenizer.split_special_tokens
+    rows = [encoding.ids for encoding in backend.encode_batch_fast(texts, add_special_tokens=False)]
+    for ids in rows:
+        tokenizer._eventual_warn_about_too_long_sequence(ids, None, True)
+    return [finalize_text_input_ids(ids, eos_id, max_length) for ids in rows]
+
+
+def _process_text_batch(
+    batch: dict[str, Sequence[Any]],
+    *,
+    tokenizer: PreTrainedTokenizer,
+    text_field: str,
+    eos_id: int | None,
+    max_length: int | None,
+) -> dict[str, list[list[int]]]:
+    texts = batch.get(text_field)
+    if texts is None:
+        texts = [None] * len(next(iter(batch.values()), ()))
+    valid = [isinstance(text, str) and bool(text) for text in texts]
+    encoded = iter(
+        _tokenize_texts([text for text, keep in zip(texts, valid, strict=True) if keep], tokenizer, eos_id, max_length)
+    )
+    rejected = build_rejection_row()
+    ids = [next(encoded) if keep else rejected["input_ids"] for keep in valid]
+    masks = [[1] * len(row) if keep else rejected["attention_mask"] for keep, row in zip(valid, ids, strict=True)]
+    return {"input_ids": ids, "attention_mask": masks}
+
+
+def build_text_batch_processor(tokenizer: PreTrainedTokenizer, config: PreprocessingConfig) -> Callable:
+    """Map raw documents in batches, with the scalar map's truncation and rejection rows."""
+    return functools.partial(
+        _process_text_batch,
+        tokenizer=tokenizer,
+        text_field=config.text_field,
+        eos_id=tokenizer.eos_token_id if config.append_eos else None,
+        max_length=None if config.pack_sequences else config.max_length,
+    )
+
+
+def _pack_arrow_text_batch(
+    batch: pa.Table, seq_length: int, *, tokenizer: PreTrainedTokenizer, eos_id: int
+) -> pa.Table:
+    ids = _tokenize_texts(batch.column(0).to_pylist(), tokenizer, eos_id)
+    return pack_text_bfd(ids, seq_length)
+
+
+def tokenize_and_pack_text_dataset(
+    dataset: Dataset, tokenizer: PreTrainedTokenizer, config: PreprocessingConfig, split_name: str
+) -> Dataset:
+    """Pack groups of accepted raw documents, each of which is guaranteed an EOS."""
+    text = dataset.select_columns(config.text_field)
+    # Tokenization plus EOS keeps every nonempty string, even when normalization emits no tokens.
+    valid = pc.not_equal(text.data.column(0), "")
+    # Read only booleans through the index table to preserve logical order without gathering the full text split.
+    if text._indices is not None:
+        valid = pc.take(valid, text._indices.column(0))
+    accepted = pc.indices_nonzero(valid)
+    _report_rejections(len(text), len(accepted), config, split_name)
+    if len(accepted) < len(text):
+        text = text.select(accepted.to_numpy())
+    # Datasets disables Rayon for its worker pool, but a small split can pack in the parent process.
+    with env_pinned("TOKENIZERS_PARALLELISM", "false"):
+        return coordinated_pack(
+            text,
+            seq_length=config.max_length,
+            strategy=config.packing_strategy,
+            split=split_name,
+            num_proc=resolve_map_num_proc(config.num_proc),
+            pack_batch=functools.partial(_pack_arrow_text_batch, tokenizer=tokenizer, eos_id=tokenizer.eos_token_id),
+        )
 
 
 def _bake_labels(
@@ -231,25 +361,19 @@ def tokenize_dataset(
         eos_token_ids = resolve_label_eos_token_ids(config, tokenizer)
 
     logger.info(f"Tokenizing {split_name} split ({len(dataset)} examples)...")
+    batched = (
+        config.mode == "text" and dataset.format["type"] is None and supports_batched_text_tokenization(tokenizer)
+    )
     tokenized = coordinated_map(
         dataset,
-        _row_processor(config, tokenizer, eos_token_ids),
+        build_text_batch_processor(tokenizer, config) if batched else _row_processor(config, tokenizer, eos_token_ids),
         desc=f"tokenizing {split_name}",
         num_proc=resolve_map_num_proc(config.num_proc),
         # Every source column goes, as at runtime: a source `labels` column would otherwise be baked as targets.
         remove_columns=list(dataset.column_names),
+        **({"batched": True} if batched else {}),
     )
-    tokenized = _drop_rejected_rows(
-        tokenized,
-        config,
-        split_name,
-        stage="tokenization",
-        cause=(
-            "a wrong field name (check conversation_field / text_field) or an "
-            "assistant_message_template that does not match the rendered assistant turn"
-        ),
-        context=f"tokenization of '{split_name}' (rows over max_length={config.max_length})",
-    )
+    tokenized = _drop_rejected_rows(tokenized, config, split_name)
     tokenized = _bake_labels(tokenized, tokenizer, config, split_name, eos_token_ids)
     _reject_fully_masked_labels(tokenized, split_name)
     return tokenized

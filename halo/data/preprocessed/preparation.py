@@ -5,13 +5,19 @@ import os
 from dataclasses import asdict
 from typing import Any
 
-from datasets import Dataset, DatasetDict
+from datasets import Dataset, DatasetDict, Value
 
 from halo.data.chat_render import resolve_final_turn_closers
 from halo.data.pipeline.coordinated_map import coordinated_pack, resolve_map_num_proc
 from halo.data.preprocessed.metadata import PreprocessedDatasetMetadata, PreprocessingConfig, is_chat_bake
 from halo.data.preprocessed.shard_index import SHARD_INDEX_FILE, ShardIndex, ShardInfo, write_stamped_sidecar
-from halo.data.preprocessed.tokenization import resolve_label_eos_token_ids, tokenize_dataset, tokenize_vlm_dataset
+from halo.data.preprocessed.tokenization import (
+    resolve_label_eos_token_ids,
+    supports_batched_text_tokenization,
+    tokenize_and_pack_text_dataset,
+    tokenize_dataset,
+    tokenize_vlm_dataset,
+)
 from halo.data.sources.paths import METADATA_FILE, eval_split_name
 from halo.data.vlm_detection import carried_image_columns
 from halo.model_loading.tokenizer_setup import resolve_tokenizer
@@ -118,6 +124,32 @@ def _resolve_baked_splits(dataset: Dataset | DatasetDict) -> tuple[Dataset | Non
     return dataset.get("train"), dataset[test_source] if test_source else None
 
 
+def supports_fused_text_packing(dataset: Dataset, tokenizer: Any, config: PreprocessingConfig) -> bool:
+    """Whether raw text alone determines which documents enter the BFD batches."""
+    text = dataset.features.get(config.text_field)
+    return (
+        config.mode == "text"
+        and config.pack_sequences
+        and config.packing_strategy == "bfd"
+        and config.max_length > 0
+        and not config.is_vlm
+        and not config.train_on_completions_only
+        and config.tokenizer_backend == "hf"
+        and config.append_eos
+        and dataset.format["type"] is None
+        and dataset.format["columns"] == dataset.column_names
+        and len(dataset) > 0
+        and isinstance(text, Value)
+        and text.dtype in ("string", "large_string")
+        # The scalar map can carry source types into columns that it replaces.
+        and not {"input_ids", "attention_mask"}.intersection(dataset.column_names)
+        and supports_batched_text_tokenization(tokenizer)
+        and tokenizer.eos_token_id is not None
+        # Datasets can infer int64 for a vocabulary with IDs outside Arrow's optimized int32 type.
+        and max(tokenizer.backend_tokenizer.get_vocab().values(), default=0) < 2**31
+    )
+
+
 def _tokenize_splits(
     splits: dict[str, Dataset | None],
     tokenizer_or_processor: Any,
@@ -128,6 +160,9 @@ def _tokenize_splits(
     tokenized = {}
     for split, split_data in splits.items():
         if split_data is None:
+            continue
+        if supports_fused_text_packing(split_data, tokenizer_or_processor, config):
+            tokenized[split] = tokenize_and_pack_text_dataset(split_data, tokenizer_or_processor, config, split)
             continue
         rows = tokenize(split_data, tokenizer_or_processor, config, split, eos_token_ids=eos_token_ids)
         if config.pack_sequences:
