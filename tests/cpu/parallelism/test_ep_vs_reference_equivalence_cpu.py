@@ -5,6 +5,7 @@ floors at epsilon times the output scale, and fp64 at ~1e-7 where the wrapper ca
 from __future__ import annotations
 
 import copy
+from unittest.mock import patch
 
 import pytest
 import torch
@@ -67,6 +68,7 @@ from halo.distributed.expert_parallel.families.qwen4_exp import EPQwen4ExpMoELay
 from halo.distributed.expert_parallel.families.roster import ep_layer_classes
 from halo.distributed.expert_parallel.families.step3p7 import EPStep3p7MoELayer
 from halo.distributed.expert_parallel.families.zaya import EPZayaMoELayer
+from halo.kernels.fused_glu import GluCombine
 from halo.models.moe.balancing import resolve_balancing_slot
 from tests.common.parallelism import single_process_ep_config
 
@@ -414,6 +416,31 @@ def _band(reference: torch.Tensor) -> float:
 def _primary_output(output) -> torch.Tensor:
     """Element 0 is all the wrapper re-derives; the tail comes straight off a router it adopts unchanged."""
     return output[0] if isinstance(output, tuple) else output
+
+
+@pytest.mark.parametrize(
+    ("factory", "wrapper"), [(_inkling2, EPInkling2MoELayer), (_inkling2_loop, EPInkling2LoopMoELayer)]
+)
+def test_inkling2_packed_activation_matches_upstream_at_warmup_and_in_expert_compute(factory, wrapper):
+    reference, layer = _build(factory, wrapper, torch.float32)
+    combine = GluCombine.softcapped_swiglu(_INKLING2_GATE_SOFTCAP, _INKLING2_UP_SOFTCAP)
+    packed = torch.linspace(-4, 4, 6 * M, dtype=torch.bfloat16).reshape(3, 2 * M).requires_grad_()
+    expected = reference.experts.act_fn(*packed.chunk(2, dim=-1))
+    with patch.object(GluCombine, "packed", autospec=True, side_effect=GluCombine.packed) as spy:
+        actual = layer._warm_expert_activation(packed)
+        spy.assert_called_once_with(combine, packed)
+        torch.testing.assert_close(actual, expected, atol=0, rtol=0)
+        weight = torch.linspace(1, -1, actual.numel(), dtype=actual.dtype).view_as(actual)
+        (actual_grad,) = torch.autograd.grad(actual, packed, weight)
+        (expected_grad,) = torch.autograd.grad(expected, packed, weight)
+        torch.testing.assert_close(actual_grad, expected_grad, atol=0, rtol=0)
+
+        spy.reset_mock()
+        layer._expert_forward(0, torch.ones(3, H))
+        spy.assert_called_once()
+        latch, projection = spy.call_args.args
+        assert latch == combine
+        assert projection.shape == (3, 2 * M)
 
 
 def test_every_ep_family_with_a_re_derived_forward_is_compared():

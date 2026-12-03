@@ -413,10 +413,10 @@ Expert compute uses [Grouped GEMM](../optimization/grouped-gemm.md)
 smaller with few, and the loop is never faster in the measured grid. Keep the default; the grid is on the
 [Grouped GEMM guide](../optimization/grouped-gemm.md#grouped-vs-the-loop-path).
 
-The expert GLU combine (SiLU, tanh-GELU, and the clamped SwiGLUs of GptOss, DeepSeek-V4, GLM-5 Next
-and Step-3.7) runs as a fused Triton kernel on every expert path (`halo/kernels/fused_glu.py`;
-`HALO_FUSED_GLU=0` forces the eager form). Liger is the default; `torch.compile` adds nothing
-measurable on top of it on EP MoE ([torch.compile](../optimization/torch-compile.md)).
+Halo fuses the expert GLU on CUDA in `halo/kernels/fused_glu.py`. It supports SiLU, tanh-GELU,
+Inkling 2's softcapped SwiGLU, and the clamped SwiGLUs of GptOss, DeepSeek-V4, GLM-5 Next and Step-3.7.
+Set `HALO_FUSED_GLU=0` for eager execution. Liger is the default. Adding `torch.compile` gave
+no measurable gain on EP MoE ([torch.compile](../optimization/torch-compile.md)).
 
 Whichever kernel a family resolves, a layer with a real dispatch group (`ep_size > 1`) traces it on
 its first forward, before that forward's dispatch (`_warm_expert_kernels`): one grad-enabled
