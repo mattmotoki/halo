@@ -265,13 +265,16 @@ A second run to an output exits before the input loads while another bakes it wi
 (the lock sits beside the scratch directory). Bakes of one output from hosts with different caches are not
 serialized.
 
-Raw text in Arrow string columns uses in-process batches with standard HF fast tokenizers.
+Raw text in Arrow string columns uses batches of up to 1,000 accepted documents with standard HF fast tokenizers.
 Halo skips null and empty strings before encoding and keeps the output chunks in memory.
-A BFD bake with EOS append packs up to 1,000 accepted documents at a time.
-With more than one worker, the main thread packs a batch while Rayon encodes the next one.
-With one worker, Halo encodes in series. On first parallel use, Rayon takes its process-wide
-pool size from `RAYON_NUM_THREADS` if set and from the requested worker count otherwise.
-The Rayon threads stay idle between batches and remain available until the process exits.
+On Linux, a bake with several batches and workers can fork from the main Python thread while it is the only
+Python thread. Each worker inherits the tokenizer and text buffers, encodes and prepares one batch at a time,
+and sends Arrow output through a pipe. Halo restores batch order and joins the workers before it returns.
+
+One worker encodes in series. When a parallel bake uses the in-process path, Rayon encodes the next batch while
+the main thread prepares the current batch's Arrow output. On first parallel use, Rayon takes its pool size
+from `RAYON_NUM_THREADS` or the requested worker count. After Halo uses Rayon in the process, subsequent
+bakes in that process use the in-process path.
 
 Dataset map, filter, label and pack operations write intermediate copies to a scratch directory
 under `HF_DATASETS_CACHE`. The tool removes it when the bake ends. The directory is named after

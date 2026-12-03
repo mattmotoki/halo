@@ -2,9 +2,14 @@
 """Offline fast-tokenizer batches preserve the scalar raw-text contract."""
 
 import os
-from threading import current_thread, main_thread
+import subprocess
+import sys
+from multiprocessing import active_children
+from threading import Event, Thread, current_thread, main_thread
+from unittest.mock import patch
 
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 from datasets import Dataset, Features, Json, List, Value
 from tokenizers import Tokenizer
@@ -13,13 +18,16 @@ from tokenizers.pre_tokenizers import WhitespaceSplit
 from tokenizers.processors import TemplateProcessing
 from transformers import PreTrainedTokenizerFast
 
+from halo.data.pipeline.coordinated_map import PACK_BATCH_ROWS
 from halo.data.pipeline.rejected_rows import is_valid_example
 from halo.data.pipeline.text_rows import build_text_row_processor
 from halo.data.preprocessed import raw_text
 from halo.data.preprocessed.metadata import PreprocessingConfig
+from halo.data.preprocessed.prepare_dataset_tool import PrepareDatasetArguments, load_input_dataset
 from halo.data.preprocessed.raw_text import supports_batched_text_tokenization
-from halo.data.preprocessed.tokenization import tokenize_dataset
-from scripts.benchmarks.reference.preparation import digest_rows
+from halo.data.preprocessed.tokenization import tokenize_and_pack_text_dataset, tokenize_dataset
+from scripts.benchmarks.reference.preparation import PACKED_COLUMNS, digest_rows
+from tests.common.repo import REPO_ROOT
 
 _VOCAB = {
     token: index for index, token in enumerate(("<unk>", "<eos>", "<extra>", "<bos>", "a", "b", "café", "東京", "🚀"))
@@ -121,13 +129,13 @@ def test_batched_tokenization_preserves_indexed_rows(monkeypatch, num_proc, pack
     rayon_threads = "2" if pack_sequences else None
     parallelism = "false" if num_proc > 1 else "true"
 
-    def record_encode(batch, **kwargs):
+    def record_encode(batch, *args, **kwargs):
         assert all(batch)
         assert os.environ["TOKENIZERS_PARALLELISM"] == ("false" if num_proc == 1 else "true")
         if num_proc > 1:
             assert os.environ["RAYON_NUM_THREADS"] == (rayon_threads or str(num_proc))
         threads.add(current_thread())
-        return tokenize_texts(batch, **kwargs)
+        return tokenize_texts(batch, *args, **kwargs)
 
     def reject_map(*args, **kwargs):
         pytest.fail("Raw text batches must bypass Dataset.map and Dataset.filter")
@@ -140,7 +148,15 @@ def test_batched_tokenization_preserves_indexed_rows(monkeypatch, num_proc, pack
         monkeypatch.delenv("RAYON_NUM_THREADS", raising=False)
     else:
         monkeypatch.setenv("RAYON_NUM_THREADS", rayon_threads)
-    result = tokenize_dataset(dataset, _fast_tokenizer(), config)
+    stop = Event()
+    background = Thread(target=stop.wait)
+    background.start()
+    try:
+        result = tokenize_dataset(dataset, _fast_tokenizer(), config)
+        assert not active_children()
+    finally:
+        stop.set()
+        background.join()
 
     assert result.column_names == list(_COLUMNS)
     assert result.data.schema.types == [pa.list_(pa.int32()), pa.list_(pa.int8())]
@@ -152,6 +168,99 @@ def test_batched_tokenization_preserves_indexed_rows(monkeypatch, num_proc, pack
         assert all(thread is not main_thread() and not thread.is_alive() for thread in threads)
     assert os.environ["TOKENIZERS_PARALLELISM"] == parallelism
     assert os.environ.get("RAYON_NUM_THREADS") == rayon_threads
+
+
+def _verify_fork_batch_processes(source, output):
+    texts = ["", None, "a b a b", "café 東京 🚀", "b a", "a"]
+    logical_order = [2, 2, 0] * 600 + [5, 1, 4, 3] * 800
+    pq.write_table(pa.table({"text": texts}), source)
+    dataset = load_input_dataset(PrepareDatasetArguments(input=source, output=output))["train"].select(logical_order)
+    parent_pid = os.getpid()
+    tokenize_texts = raw_text._tokenize_texts
+
+    def require_child(batch, *args, **kwargs):
+        assert os.getpid() != parent_pid
+        assert os.environ["TOKENIZERS_PARALLELISM"] == "false"
+        return tokenize_texts(batch, *args, **kwargs)
+
+    serial_digests = {}
+    for pack in (True, False):
+        tokenize = tokenize_and_pack_text_dataset if pack else tokenize_dataset
+        columns = PACKED_COLUMNS if pack else _COLUMNS
+        serial_tokenizer, fork_tokenizer = _fast_tokenizer(), _fast_tokenizer()
+        serial_tokenizer.model_max_length = fork_tokenizer.model_max_length = 2
+        expected = tokenize(dataset, serial_tokenizer, _config(pack_sequences=pack, num_proc=1), "train")
+        with patch.object(raw_text, "_tokenize_texts", require_child):
+            actual = tokenize(dataset, fork_tokenizer, _config(pack_sequences=pack, num_proc=8), "train")
+        serial_digests[pack] = digest_rows(expected, columns)
+        assert digest_rows(actual, columns) == serial_digests[pack]
+        assert fork_tokenizer.deprecation_warnings == serial_tokenizer.deprecation_warnings
+        assert not active_children()
+        assert os.environ["TOKENIZERS_PARALLELISM"] == "true"
+
+    empty_batch = Dataset.from_dict({"text": [" \t "] * PACK_BATCH_ROWS + ["b", "a"]})
+    expected = tokenize_dataset(empty_batch, _fast_tokenizer(), _config(num_proc=1, append_eos=False))
+    with patch.object(raw_text, "_tokenize_texts", require_child):
+        actual = tokenize_dataset(empty_batch, _fast_tokenizer(), _config(num_proc=8, append_eos=False))
+    assert actual[:] == expected[:]
+    assert actual._fingerprint == expected._fingerprint
+    assert not active_children()
+
+    def crash_child(*args, **kwargs):
+        assert os.getpid() != parent_pid
+        os._exit(7)
+
+    with patch.object(raw_text, "_tokenize_texts", crash_child):
+        with pytest.raises(RuntimeError, match=r"Raw-text worker \d+ exited with code 7"):
+            tokenize_dataset(dataset, _fast_tokenizer(), _config(num_proc=8))
+    assert not active_children()
+    assert os.environ["TOKENIZERS_PARALLELISM"] == "true"
+
+    stop = Event()
+    background = Thread(target=stop.wait)
+    background.start()
+    try:
+        with patch.object(
+            raw_text, "_build_forked_text_tables", side_effect=AssertionError("fork with a live thread")
+        ):
+            fallback = tokenize_dataset(dataset, _fast_tokenizer(), _config(num_proc=8))
+        assert digest_rows(fallback, _COLUMNS) == serial_digests[False]
+        assert not active_children()
+    finally:
+        stop.set()
+        background.join()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="fork batch workers run on Linux")
+def test_fork_batch_workers_keep_row_order_and_join_even_after_a_crash(tmp_path):
+    environment = {
+        **os.environ,
+        "TOKENIZERS_PARALLELISM": "true",
+        "TRANSFORMERS_VERBOSITY": "warning",
+        "HF_DATASETS_CACHE": str(tmp_path / "cache"),
+        "OPENBLAS_NUM_THREADS": "1",
+        "OMP_NUM_THREADS": "1",
+    }
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys\n"
+            "from tests.cpu.data.test_batched_raw_text import _verify_fork_batch_processes\n"
+            "_verify_fork_batch_processes(*sys.argv[1:])",
+            str(tmp_path / "source.parquet"),
+            str(tmp_path / "output"),
+        ],
+        env=environment,
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    expected_warning = "Token indices sequence length is longer than the specified maximum sequence length"
+    assert result.stderr.count(expected_warning) == 4, result.stderr
 
 
 @pytest.mark.parametrize(

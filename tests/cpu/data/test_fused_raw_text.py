@@ -4,7 +4,7 @@ import json
 import logging
 import os
 from pathlib import Path
-from threading import Event
+from threading import Event, Thread
 
 import datasets
 import pyarrow as pa
@@ -111,12 +111,12 @@ def test_fused_bake_matches_scalar_artifact(tmp_path, monkeypatch, caplog, check
     next_batch_started = Event()
     encoded = 0
 
-    def record_encode(batch, **kwargs):
+    def record_encode(batch, *args, **kwargs):
         nonlocal encoded
         encoded += 1
         if encoded == 2:
             next_batch_started.set()
-        return tokenize_texts(batch, **kwargs)
+        return tokenize_texts(batch, *args, **kwargs)
 
     def verify_overlap(*args, **kwargs):
         if num_proc > 1:
@@ -130,7 +130,14 @@ def test_fused_bake_matches_scalar_artifact(tmp_path, monkeypatch, caplog, check
         optimized.setattr(Dataset, "filter", _reject_map)
         optimized.setattr(raw_text, "_tokenize_texts", record_encode)
         optimized.setattr(raw_text, "pack_text_bfd", verify_overlap)
-        _run_bake(source, fused, config, optimized, test_size)
+        stop = Event()
+        background = Thread(target=stop.wait)
+        background.start()
+        try:
+            _run_bake(source, fused, config, optimized, test_size)
+        finally:
+            stop.set()
+            background.join()
         assert os.environ["TOKENIZERS_PARALLELISM"] == "true"
 
     assert [message for message in caplog.messages if message.startswith("Filtered out")] == stock_rejections

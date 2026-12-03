@@ -1,9 +1,15 @@
-"""In-process batches for offline raw-text tokenization and BFD packing."""
+"""Offline raw-text tokenization and BFD packing in ordered Arrow batches."""
 
 import functools
+import multiprocessing as mp
 import os
+import sys
+import threading
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+from multiprocessing.connection import Connection, wait
+from multiprocessing.sharedctypes import Synchronized
 from threading import Lock
 
 import numpy as np
@@ -22,6 +28,19 @@ from halo.env import env_pinned
 from halo.runtime.ranks import get_global_world_size
 
 _encoding_lock = Lock()
+_rayon_used = False
+
+
+def _supports_fork() -> bool:
+    # Native Arrow pools have fork handlers. The child keeps Rust tokenizer parallelism disabled.
+    return (
+        sys.platform == "linux"
+        and "fork" in mp.get_all_start_methods()
+        and not _rayon_used
+        and not mp.current_process().daemon
+        and threading.current_thread() is threading.main_thread()
+        and threading.active_count() == 1
+    )
 
 
 def supports_batched_text_tokenization(tokenizer: PreTrainedTokenizer) -> bool:
@@ -74,12 +93,20 @@ def _accepted_text(dataset: Dataset, field: str) -> Dataset:
 
 
 def _tokenize_texts(
-    texts: list[str], tokenizer: PreTrainedTokenizer, eos_id: int | None, max_length: int | None
+    texts: list[str],
+    tokenizer: PreTrainedTokenizer,
+    eos_id: int | None,
+    max_length: int | None,
+    *,
+    long_sequences: list[int] | None = None,
 ) -> list[list[int]]:
     rows = []
     for encoding in tokenizer.backend_tokenizer.encode_batch_fast(texts, add_special_tokens=False):
         ids = encoding.ids
-        tokenizer._eventual_warn_about_too_long_sequence(ids, None, True)
+        if long_sequences is None:
+            tokenizer._eventual_warn_about_too_long_sequence(ids, None, True)
+        elif not long_sequences and len(ids) > tokenizer.model_max_length:
+            long_sequences.append(len(ids))
         ids = finalize_text_input_ids(ids, eos_id, max_length)
         if ids:
             rows.append(ids)
@@ -87,9 +114,113 @@ def _tokenize_texts(
 
 
 def _tokenized_table(rows: list[list[int]]) -> pa.Table:
-    ids = pa.array(rows, type=pa.list_(pa.int32()))
-    ones = pa.array(np.ones(len(ids.values), dtype=np.int8))
-    return pa.table({"input_ids": ids, "attention_mask": pa.ListArray.from_arrays(ids.offsets, ones)})
+    return pa.table({"input_ids": pa.array(rows, type=pa.list_(pa.int32()))})
+
+
+def _with_attention_mask(table: pa.Table) -> pa.Table:
+    masks = [
+        pa.ListArray.from_arrays(ids.offsets, pa.array(np.ones(len(ids.values), dtype=np.int8)))
+        for ids in table.column("input_ids").chunks
+    ]
+    return table.append_column("attention_mask", pa.chunked_array(masks, type=pa.list_(pa.int8())))
+
+
+def _run_text_worker(
+    sender: Connection,
+    readers: tuple[Connection, ...],
+    next_batch: Synchronized,
+    text: Dataset,
+    encode: Callable[..., list[list[int]]],
+    build_table: Callable[[list[list[int]]], pa.Table],
+) -> None:
+    # Arrow resets its native pools at fork. The worker's Arrow kernels and uncompressed IPC run in series.
+    for reader in readers:
+        reader.close()
+    column = text.data.column(0)
+    indices = None if text._indices is None else text._indices.column(0)
+    with sender:
+        try:
+            while True:
+                with next_batch.get_lock():
+                    batch = next_batch.value
+                    next_batch.value += 1
+                start = batch * PACK_BATCH_ROWS
+                if start >= len(text):
+                    return
+                if indices is None:
+                    texts = column.slice(start, PACK_BATCH_ROWS)
+                else:
+                    # Gather from the existing chunks so a batch never copies the physical text column.
+                    positions = indices.slice(start, PACK_BATCH_ROWS).to_numpy()
+                    texts = text.data.fast_gather(positions).column(0)
+                long_sequences = []
+                table = build_table(encode(texts.to_pylist(), long_sequences=long_sequences))
+                with pa.BufferOutputStream() as sink:
+                    with pa.ipc.new_stream(sink, table.schema) as writer:
+                        # An empty RecordBatch keeps its chunk in the output fingerprint.
+                        if table.num_rows:
+                            writer.write_table(table)
+                        else:
+                            empty = [column.combine_chunks() for column in table.columns]
+                            writer.write_batch(pa.RecordBatch.from_arrays(empty, schema=table.schema))
+                    sender.send((batch, next(iter(long_sequences), None)))
+                    sender.send_bytes(sink.getvalue())
+        except Exception as exc:
+            sender.send(exc)
+
+
+def _build_forked_text_tables(
+    text: Dataset,
+    encode: Callable[..., list[list[int]]],
+    build_table: Callable[[list[list[int]]], pa.Table],
+    workers: int,
+    num_batches: int,
+) -> tuple[list[pa.Table], int | None]:
+    context = mp.get_context("fork")
+    next_batch = context.Value("q", 0)
+    args = (next_batch, text, encode, build_table)
+    active = {}
+    tables = {}
+    warnings = {}
+    with ExitStack() as pipes, env_pinned("TOKENIZERS_PARALLELISM", "false"):
+        try:
+            for _ in range(min(workers, num_batches)):
+                reader, sender = context.Pipe(duplex=False)
+                pipes.enter_context(reader)
+                with sender:
+                    # Process args are inherited through fork. Only results cross the pipes.
+                    process = context.Process(target=_run_text_worker, args=(sender, (*active, reader), *args))
+                    active[reader] = process
+                    process.start()
+            while active:
+                for reader in wait(active):
+                    try:
+                        result = reader.recv()
+                    except EOFError:
+                        process = active[reader]
+                        process.join()
+                        if process.exitcode != 0:
+                            raise RuntimeError(
+                                f"Raw-text worker {process.pid} exited with code {process.exitcode}"
+                            ) from None
+                        del active[reader]
+                        process.close()
+                        continue
+                    if isinstance(result, Exception):
+                        raise result
+                    batch, warning = result
+                    tables[batch] = pa.ipc.open_stream(reader.recv_bytes()).read_all()
+                    if warning is not None:
+                        warnings[batch] = warning
+        finally:
+            for process in active.values():
+                if process.pid is not None and process.is_alive():
+                    process.kill()
+            for process in active.values():
+                if process.pid is not None:
+                    process.join()
+                process.close()
+    return [tables[batch] for batch in range(num_batches)], warnings[min(warnings)] if warnings else None
 
 
 def _build_text_tables(
@@ -126,24 +257,46 @@ def build_raw_text_dataset(
     dataset: Dataset, tokenizer: PreTrainedTokenizer, config: PreprocessingConfig, *, pack: bool
 ) -> tuple[Dataset, int]:
     """Build in-memory Arrow chunks and return the number of accepted documents."""
+    global _rayon_used
     text = _accepted_text(dataset, config.text_field)
-    batches = (batch.column(0).to_pylist() for batch in text.with_format("arrow").iter(batch_size=PACK_BATCH_ROWS))
+    num_batches = (len(text) + PACK_BATCH_ROWS - 1) // PACK_BATCH_ROWS
     eos_id = tokenizer.eos_token_id if config.append_eos else None
     max_length = None if config.pack_sequences else config.max_length
     encode = functools.partial(_tokenize_texts, tokenizer=tokenizer, eos_id=eos_id, max_length=max_length)
     build_table = functools.partial(pack_text_bfd, seq_length=config.max_length) if pack else _tokenized_table
     workers = resolve_map_num_proc(config.num_proc)
-    if len(text):
-        with _encoding_lock, env_pinned("TOKENIZERS_PARALLELISM", "true" if workers > 1 else "false"):
-            # Rayon reads its global pool size only on first use.
-            rayon_threads = os.environ.get("RAYON_NUM_THREADS", str(workers))
-            with env_pinned("RAYON_NUM_THREADS", rayon_threads):
-                backend = tokenizer.backend_tokenizer
-                backend.no_padding()
-                backend.no_truncation()
-                backend.encode_special_tokens = tokenizer.split_special_tokens
-                tables = _build_text_tables(batches, encode, build_table, workers)
+    if num_batches:
+        with _encoding_lock:
+            backend = tokenizer.backend_tokenizer
+            backend.no_padding()
+            backend.no_truncation()
+            backend.encode_special_tokens = tokenizer.split_special_tokens
+            warn = tokenizer._eventual_warn_about_too_long_sequence
+            if (
+                workers > 1
+                and num_batches > 1
+                and _supports_fork()
+                and getattr(warn, "__func__", None) is PreTrainedTokenizerFast._eventual_warn_about_too_long_sequence
+            ):
+                tables, warning = _build_forked_text_tables(text, encode, build_table, workers, num_batches)
+                if warning is not None:
+                    # The Transformers warning reads only the length and updates the parent's tokenizer once.
+                    warn(range(warning), None, True)
+            else:
+                batches = (
+                    batch.column(0).to_pylist() for batch in text.with_format("arrow").iter(batch_size=PACK_BATCH_ROWS)
+                )
+                _rayon_used |= workers > 1
+                # Rayon reads its global pool size only on first use.
+                rayon_threads = os.environ.get("RAYON_NUM_THREADS", str(workers))
+                with (
+                    env_pinned("TOKENIZERS_PARALLELISM", "true" if workers > 1 else "false"),
+                    env_pinned("RAYON_NUM_THREADS", rayon_threads),
+                ):
+                    tables = _build_text_tables(batches, encode, build_table, workers)
         table = pa.concat_tables(tables)
+        if not pack:
+            table = _with_attention_mask(table)
     else:
         table = pa.table({})
     info = None if pack else dataset.info.copy()

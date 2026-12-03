@@ -7,10 +7,12 @@ import logging
 import os
 import shutil
 import sys
+import threading
 from dataclasses import dataclass, field
 
 from accelerate import PartialState
 from datasets import Dataset, DatasetDict
+from datasets.utils import tqdm as dataset_progress
 from filelock import FileLock, Timeout
 from huggingface_hub import HfApi, upload_folder
 from huggingface_hub.errors import EntryNotFoundError, RepositoryNotFoundError
@@ -111,7 +113,16 @@ def load_input_dataset(args: PrepareDatasetArguments) -> DatasetDict:
     """A DatasetDict with a ``train`` split, its test split cut by ``test_size`` when set."""
     logger.info(f"Loading dataset from {args.input}")
 
-    dataset = load_dataset_from_source(args.input)
+    if threading.active_count() == 1:
+        # Keep progress updates while avoiding a persistent monitor before a raw-text fork.
+        monitor_interval = dataset_progress.monitor_interval
+        dataset_progress.monitor_interval = 0
+        try:
+            dataset = load_dataset_from_source(args.input)
+        finally:
+            dataset_progress.monitor_interval = monitor_interval
+    else:
+        dataset = load_dataset_from_source(args.input)
 
     if isinstance(dataset, Dataset):
         if args.test_size:
