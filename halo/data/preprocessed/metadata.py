@@ -157,7 +157,9 @@ class PreprocessingConfig:
     )
     num_proc: int | None = field(
         default=None,
-        metadata={"help": "Map worker processes; unset means HALO_DATASET_NUM_PROC, else every usable CPU but two."},
+        metadata={
+            "help": "CPU workers for preparation. Defaults to HALO_DATASET_NUM_PROC or every usable CPU but two."
+        },
     )
     tokenizer_backend: TokenizerBackend = field(
         default="hf", metadata={"help": "Text-to-ids backend; 'gigatoken' is verified to emit the same ids."}

@@ -186,7 +186,7 @@ artifact would carry `is_vlm: true` over rows holding no pixels, which training 
 | `--images_field` | `None` | (`--is_vlm`) column holding the row's image(s) for datasets that keep them outside the conversation; merged into the messages like the runtime path. An image column named by nothing is refused |
 | `--min_pixels` / `--max_pixels` | `None` | VLM image pixel bounds; refused without `--is_vlm` and on a processor that does not resize by pixel count (Gemma 4) |
 | `--num_shards` | `1` | `1` writes an unsharded dataset that trains at any data-parallel size. Above `1` see [Sharded loading](#sharded-loading) |
-| `--num_proc` | `HALO_DATASET_NUM_PROC` | Processes for dataset map. With neither set, every CPU the process may use but two, since the tool runs alone ([`HALO_DATASET_NUM_PROC`](../reference/configuration-reference.md#environment-variables)) |
+| `--num_proc` | `HALO_DATASET_NUM_PROC` | CPU workers for dataset preparation. With neither set, every CPU the process may use but two ([`HALO_DATASET_NUM_PROC`](../reference/configuration-reference.md#environment-variables)) |
 | `--tokenizer_backend` | `hf` | `hf` = the model's tokenizer; `gigatoken` = Rust bulk encoder (see above) |
 | `--test_size` | `None` | Test split fraction (e.g. `0.01`), cut from `train` at a fixed seed; the split's index files go to `HF_DATASETS_CACHE`, so a read-only input works. Refused when the input already carries a `test`/`validation` split — point `--input` at the train split alone. Without it (and without a `test` or `validation` split in the input) the output is train-only: an unsharded one trains with the first 100 train rows warned in as a placeholder test split, and `--num_shards` above `1` is refused before tokenization, since training rejects a sharded dataset with no test split |
 | `--pad_token` / `--eos_token` / `--bos_token` | `None` | Override pad / EOS / BOS token. Recorded in `metadata.json` and re-checked at training time |
@@ -265,21 +265,25 @@ A second run to an output exits before the input loads while another bakes it wi
 (the lock sits beside the scratch directory). Bakes of one output from hosts with different caches are not
 serialized.
 
-The tokenize, filter, label and pack steps write intermediate copies of the corpus. A raw-text
-BFD bake with a standard HF fast tokenizer and EOS append rejects empty documents before grouping
-the accepted documents for packing. Each worker tokenizes and packs a group in the same step and
-writes only its packed rows. The tool writes intermediate copies to a
-scratch directory under `HF_DATASETS_CACHE`, removed when the bake ends, so peak disk there is those
-copies, plus the baked dataset for an S3 or Hub output. The directory is named after `--output`, so a rerun to the same
-output first removes the copies a killed bake left there. Completion-only labels are stored at the integer
-width of `input_ids` (`int32`).
+Raw text in Arrow string columns uses in-process batches with standard HF fast tokenizers.
+Halo skips null and empty strings before encoding and keeps the output chunks in memory.
+A BFD bake with EOS append packs up to 1,000 accepted documents at a time.
+With more than one worker, the main thread packs a batch while Rayon encodes the next one.
+With one worker, Halo encodes in series. On first parallel use, Rayon takes its process-wide
+pool size from `RAYON_NUM_THREADS` if set and from the requested worker count otherwise.
+The Rayon threads stay idle between batches and remain available until the process exits.
+
+Dataset map, filter, label and pack operations write intermediate copies to a scratch directory
+under `HF_DATASETS_CACHE`. The tool removes it when the bake ends. The directory is named after
+`--output`, so a rerun to the same output first removes copies from an interrupted bake.
+Completion-only labels use the integer width of `input_ids` (`int32`).
 
 A map's callable is pickled once per map, not per worker task (`_PickledOnceCallable`,
 `halo/data/pipeline/coordinated_map.py`), so a 190-worker bake of `HuggingFaceH4/ultrachat_200k` takes 69 s as chat
 rows and 50 s as packed text.
 
-The pack runs on the `--num_proc` workers too. Each pack groups up to 1,000 accepted documents, so every worker
-packs whole batches and the artifact holds the same rows at any worker count. Packed rows store no
+The dataset map packing path also groups up to 1,000 accepted documents. Each map worker packs whole
+groups, so the artifact holds the same rows at any worker count. Packed rows store no
 `attention_mask` (the packing collator builds its own and drops it), so a packed full-sequence text artifact
 holds `input_ids` and `seq_lengths` alone, about 4 bytes per token.
 

@@ -4,23 +4,23 @@ import json
 import logging
 import os
 from pathlib import Path
+from threading import Event
 
 import datasets
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 import torch
-from datasets import load_from_disk
+from datasets import Dataset, load_from_disk
 from tokenizers import Tokenizer
 from tokenizers.models import WordLevel
 from tokenizers.pre_tokenizers import Whitespace
 from transformers import GPT2Config, PreTrainedTokenizerFast
 
 from halo.data.collators.packing import DataCollatorWithPacking
-from halo.data.preprocessed import preparation, tokenization
+from halo.data.preprocessed import preparation, raw_text, tokenization
 from halo.data.preprocessed.metadata import PreprocessingConfig
 from halo.data.preprocessed.prepare_dataset_tool import PrepareDatasetArguments, run_dataset_preparation
-from halo.data.preprocessed.tokenization import _pack_arrow_text_batch
 from scripts.benchmarks.reference.preparation import PACKED_COLUMNS, digest_rows
 
 _WORDS = tuple(f"w{i}" for i in range(16))
@@ -69,16 +69,11 @@ def _bake_metadata(path: Path) -> dict:
 
 def _use_scalar_pipeline(monkeypatch) -> None:
     monkeypatch.setattr(preparation, "supports_fused_text_packing", lambda *_: False)
-    monkeypatch.setattr(tokenization, "supports_batched_text_tokenization", lambda *_: False)
+    monkeypatch.setattr(tokenization, "supports_raw_text_batches", lambda *_: False)
 
 
-def _reject_unpacked_tokenization(*args, **kwargs):
-    pytest.fail("The fused bake called the unpacked tokenization stage")
-
-
-def _pack_without_tokenizer_threads(*args, **kwargs):
-    assert os.environ.get("TOKENIZERS_PARALLELISM") == "false"
-    return _pack_arrow_text_batch(*args, **kwargs)
+def _reject_map(*args, **kwargs):
+    pytest.fail("The fused bake must bypass the unpacked tokenization stage, Dataset.map and Dataset.filter")
 
 
 @pytest.mark.parametrize(
@@ -112,10 +107,29 @@ def test_fused_bake_matches_scalar_artifact(tmp_path, monkeypatch, caplog, check
         _run_bake(source, stock, config, scalar, test_size)
     stock_rejections = [message for message in caplog.messages if message.startswith("Filtered out")]
     caplog.clear()
+    tokenize_texts, pack_text = raw_text._tokenize_texts, raw_text.pack_text_bfd
+    next_batch_started = Event()
+    encoded = 0
+
+    def record_encode(batch, **kwargs):
+        nonlocal encoded
+        encoded += 1
+        if encoded == 2:
+            next_batch_started.set()
+        return tokenize_texts(batch, **kwargs)
+
+    def verify_overlap(*args, **kwargs):
+        if num_proc > 1:
+            assert next_batch_started.wait(10)
+        return pack_text(*args, **kwargs)
+
     with monkeypatch.context() as optimized:
         optimized.setenv("TOKENIZERS_PARALLELISM", "true")
-        optimized.setattr(preparation, "tokenize_dataset", _reject_unpacked_tokenization)
-        optimized.setattr(tokenization, "_pack_arrow_text_batch", _pack_without_tokenizer_threads)
+        optimized.setattr(preparation, "tokenize_dataset", _reject_map)
+        optimized.setattr(Dataset, "map", _reject_map)
+        optimized.setattr(Dataset, "filter", _reject_map)
+        optimized.setattr(raw_text, "_tokenize_texts", record_encode)
+        optimized.setattr(raw_text, "pack_text_bfd", verify_overlap)
         _run_bake(source, fused, config, optimized, test_size)
         assert os.environ["TOKENIZERS_PARALLELISM"] == "true"
 
@@ -170,7 +184,7 @@ def test_fused_bake_all_rejected_reports_the_stock_error(tmp_path, monkeypatch, 
         with pytest.raises(ValueError, match="Every example in the 'train' split was dropped") as stock_error:
             _run_bake(source, stock, config, scalar)
     with monkeypatch.context() as optimized:
-        optimized.setattr(preparation, "tokenize_dataset", _reject_unpacked_tokenization)
+        optimized.setattr(preparation, "tokenize_dataset", _reject_map)
         with pytest.raises(ValueError, match="1020 → 0") as fused_error:
             _run_bake(source, fused, config, optimized)
 

@@ -2,9 +2,11 @@
 """Offline fast-tokenizer batches preserve the scalar raw-text contract."""
 
 import os
+from threading import current_thread, main_thread
 
+import pyarrow as pa
 import pytest
-from datasets import Dataset
+from datasets import Dataset, Features, Json, List, Value
 from tokenizers import Tokenizer
 from tokenizers.models import WordLevel
 from tokenizers.pre_tokenizers import WhitespaceSplit
@@ -13,16 +15,16 @@ from transformers import PreTrainedTokenizerFast
 
 from halo.data.pipeline.rejected_rows import is_valid_example
 from halo.data.pipeline.text_rows import build_text_row_processor
+from halo.data.preprocessed import raw_text
 from halo.data.preprocessed.metadata import PreprocessingConfig
-from halo.data.preprocessed.tokenization import (
-    build_text_batch_processor,
-    supports_batched_text_tokenization,
-    tokenize_dataset,
-)
+from halo.data.preprocessed.raw_text import supports_batched_text_tokenization
+from halo.data.preprocessed.tokenization import tokenize_dataset
+from scripts.benchmarks.reference.preparation import digest_rows
 
 _VOCAB = {
     token: index for index, token in enumerate(("<unk>", "<eos>", "<extra>", "<bos>", "a", "b", "café", "東京", "🚀"))
 }
+_COLUMNS = ("input_ids", "attention_mask")
 
 
 class _ScalarTokenizer:
@@ -72,76 +74,84 @@ def _fresh_cache(tmp_path, monkeypatch):
 @pytest.mark.parametrize("pack_sequences", [False, True])
 @pytest.mark.parametrize(("append_eos", "has_eos"), [(True, True), (False, True), (True, False)])
 def test_batched_rows_match_scalar_rows(pack_sequences, append_eos, has_eos):
-    config = _config(pack_sequences=pack_sequences, append_eos=append_eos)
+    config = _config(pack_sequences=pack_sequences, append_eos=append_eos, num_proc=1)
     tokenizer = _fast_tokenizer(has_eos=has_eos)
     assert supports_batched_text_tokenization(tokenizer)
-    texts = ["", None, 7, " \t\n", "café 東京 🚀", "a<extra>b", "a <eos>", "a b a b a b"]
+    texts = ["", None, " \t\n", "café 東京 🚀", "a<extra>b", "a <eos>", "a b a b a b"]
 
-    expect = _scalar_rows(_fast_tokenizer(has_eos=has_eos), config, texts)
-    tokenize_batch = build_text_batch_processor(tokenizer, config)
-    actual = tokenize_batch({"text": texts})
-    assert actual == {column: [row[column] for row in expect] for column in ("input_ids", "attention_mask")}
-    assert actual["input_ids"][:3] == [[0], [0], [0]]
-    assert actual["attention_mask"][:3] == [[0], [0], [0]]
+    expected = _scalar_rows(_fast_tokenizer(has_eos=has_eos), config, texts)
+    result = tokenize_dataset(Dataset.from_dict({"text": texts}), tokenizer, config)
+    assert list(result) == [row for row in expected if is_valid_example(row)]
     eos = [_VOCAB["<eos>"]] if append_eos and has_eos else []
-    assert actual["input_ids"][3] == eos
-    assert actual["input_ids"][5] == (
+    assert result[-3]["input_ids"] == (
         [_VOCAB["a"], _VOCAB["<extra>"], _VOCAB["b"]][: 2 if eos and not pack_sequences else 3] + eos
     )
-    assert actual["input_ids"][6] == [_VOCAB["a"], _VOCAB["<eos>"]] + eos
-    assert len(actual["input_ids"][-1]) == (6 + int(append_eos and has_eos) if pack_sequences else config.max_length)
+    assert result[-2]["input_ids"] == [_VOCAB["a"], _VOCAB["<eos>"]] + eos
+    assert len(result[-1]["input_ids"]) == (6 + len(eos) if pack_sequences else config.max_length)
 
 
-def test_batched_rows_respect_the_tokenizers_split_special_tokens_setting():
-    tokenizer = _fast_tokenizer()
-    tokenizer.split_special_tokens = True
-    config = _config()
-    tokenize_batch = build_text_batch_processor(tokenizer, config)
-
-    assert tokenize_batch({"text": ["a<extra>b"]}) == {
-        "input_ids": [[_VOCAB["<unk>"], _VOCAB["<eos>"]]],
-        "attention_mask": [[1, 1]],
-    }
-
-
-def test_batched_map_cache_tracks_split_special_tokens():
+@pytest.mark.parametrize("source_has_input_ids", [False, True])
+def test_tokenization_respects_the_tokenizers_split_special_tokens_setting(source_has_input_ids):
     tokenizer = _fast_tokenizer()
     config = _config(num_proc=1)
-    dataset = Dataset.from_dict({"text": ["a<extra>b"]})
+    source, features = {"text": ["a<extra>b"]}, Features({"text": Value("string")})
+    if source_has_input_ids:
+        source["input_ids"] = [[0]]
+        features["input_ids"] = List(Value("int64"))
+    dataset = Dataset.from_dict(source, features=features)
     first = tokenize_dataset(dataset, tokenizer, config)
     tokenizer.split_special_tokens = True
     second = tokenize_dataset(dataset, tokenizer, config)
     assert first[0]["input_ids"] == [_VOCAB["a"], _VOCAB["<extra>"], _VOCAB["<eos>"]]
     assert second[0]["input_ids"] == [_VOCAB["<unk>"], _VOCAB["<eos>"]]
+    assert first._fingerprint != second._fingerprint
 
 
-def test_batched_map_preserves_worker_count_and_drops_any_all_rejected_shard(monkeypatch):
-    config = _config(text_field="body", num_proc=3, append_eos=False)
-    texts = [""] * 9 + [None, "café 東京 🚀", "a <eos>", "a b a b", "  ", "a<extra>b", "b", "a", "東京"]
-    dataset = Dataset.from_dict({"body": texts, "labels": list(range(len(texts)))})
-    expected = [row for row in _scalar_rows(_fast_tokenizer(), config, texts) if is_valid_example(row)]
-    actual_map = Dataset.map
-    batched_workers = []
+@pytest.mark.parametrize("num_proc", [1, 3])
+@pytest.mark.parametrize("pack_sequences", [False, True])
+def test_batched_tokenization_preserves_indexed_rows(monkeypatch, num_proc, pack_sequences):
+    config = _config(text_field="body", num_proc=num_proc, append_eos=False, pack_sequences=pack_sequences)
+    texts = ["", None, "café 東京 🚀", "a <eos>", "a b a b", " \t ", "a<extra>b", "b"]
+    logical_order = [4, 2, 7, 0, 2, 6, 5, 1, 3] * 250
+    dataset = Dataset.from_dict({"body": texts, "labels": list(range(len(texts)))}).select(logical_order)
+    expected = _scalar_rows(_fast_tokenizer(), config, [texts[i] for i in logical_order])
+    expected = Dataset.from_list([row for row in expected if is_valid_example(row)])
+    tokenize_texts = raw_text._tokenize_texts
+    threads = set()
+    rayon_threads = "2" if pack_sequences else None
+    parallelism = "false" if num_proc > 1 else "true"
 
-    def record_map(self, function=None, **kwargs):
-        if not kwargs.get("batched") or kwargs.get("desc") != "tokenizing train":
-            return actual_map(self, function, **kwargs)
-        batched_workers.append(kwargs["num_proc"])
+    def record_encode(batch, **kwargs):
+        assert all(batch)
+        assert os.environ["TOKENIZERS_PARALLELISM"] == ("false" if num_proc == 1 else "true")
+        if num_proc > 1:
+            assert os.environ["RAYON_NUM_THREADS"] == (rayon_threads or str(num_proc))
+        threads.add(current_thread())
+        return tokenize_texts(batch, **kwargs)
 
-        def check_worker(batch):
-            assert os.environ["TOKENIZERS_PARALLELISM"] == "false"
-            return function(batch)
+    def reject_map(*args, **kwargs):
+        pytest.fail("Raw text batches must bypass Dataset.map and Dataset.filter")
 
-        return actual_map(self, check_worker, **kwargs)
-
-    monkeypatch.setattr(Dataset, "map", record_map)
-    monkeypatch.setenv("TOKENIZERS_PARALLELISM", "true")
+    monkeypatch.setattr(raw_text, "_tokenize_texts", record_encode)
+    monkeypatch.setattr(Dataset, "map", reject_map)
+    monkeypatch.setattr(Dataset, "filter", reject_map)
+    monkeypatch.setenv("TOKENIZERS_PARALLELISM", parallelism)
+    if rayon_threads is None:
+        monkeypatch.delenv("RAYON_NUM_THREADS", raising=False)
+    else:
+        monkeypatch.setenv("RAYON_NUM_THREADS", rayon_threads)
     result = tokenize_dataset(dataset, _fast_tokenizer(), config)
 
-    assert list(result) == expected
-    assert set(result.column_names) == {"input_ids", "attention_mask"}
-    assert batched_workers == [3]
-    assert os.environ["TOKENIZERS_PARALLELISM"] == "true"
+    assert result.column_names == list(_COLUMNS)
+    assert result.data.schema.types == [pa.list_(pa.int32()), pa.list_(pa.int8())]
+    assert digest_rows(result, _COLUMNS) == digest_rows(expected, _COLUMNS)
+    assert len(threads) == 1
+    if num_proc == 1:
+        assert threads == {main_thread()}
+    else:
+        assert all(thread is not main_thread() and not thread.is_alive() for thread in threads)
+    assert os.environ["TOKENIZERS_PARALLELISM"] == parallelism
+    assert os.environ.get("RAYON_NUM_THREADS") == rayon_threads
 
 
 @pytest.mark.parametrize(
@@ -158,11 +168,20 @@ def test_offline_map_uses_scalar_call_for_tokenizers_without_batch_guarantee(tok
     assert list(result) == [row for row in _scalar_rows(tokenizer, config, texts) if is_valid_example(row)]
 
 
-@pytest.mark.parametrize("columns", [{"text": ["", None, ""]}, {"unrelated": ["a", "b", "a"]}])
-def test_batched_map_reports_entirely_rejected_splits(columns):
+def test_offline_map_rejects_non_string_values_in_mixed_text():
+    config = _config(num_proc=1)
+    texts = [7, "a", None, {"a": "b"}, "", "b a"]
+    dataset = Dataset.from_dict({"text": texts}, features=Features({"text": Json()}))
+    result = tokenize_dataset(dataset, _fast_tokenizer(), config)
+    expected = _scalar_rows(_fast_tokenizer(), config, texts)
+    assert list(result) == [row for row in expected if is_valid_example(row)]
+
+
+@pytest.mark.parametrize("columns", [{"text": ["", None, " "]}, {"unrelated": ["a", "b", "a"]}, {"text": [7, 8, 9]}])
+def test_batched_tokenization_reports_entirely_rejected_splits(columns):
     dataset = Dataset.from_dict(columns)
     with pytest.raises(ValueError, match="Every example in the 'train' split was dropped during tokenization"):
-        tokenize_dataset(dataset, _fast_tokenizer(), _config(num_proc=1))
+        tokenize_dataset(dataset, _fast_tokenizer(), _config(num_proc=1, append_eos=False))
 
 
 if __name__ == "__main__":

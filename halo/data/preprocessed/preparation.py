@@ -5,15 +5,15 @@ import os
 from dataclasses import asdict
 from typing import Any
 
-from datasets import Dataset, DatasetDict, Value
+from datasets import Dataset, DatasetDict
 
 from halo.data.chat_render import resolve_final_turn_closers
 from halo.data.pipeline.coordinated_map import coordinated_pack, resolve_map_num_proc
 from halo.data.preprocessed.metadata import PreprocessedDatasetMetadata, PreprocessingConfig, is_chat_bake
+from halo.data.preprocessed.raw_text import supports_raw_text_batches
 from halo.data.preprocessed.shard_index import SHARD_INDEX_FILE, ShardIndex, ShardInfo, write_stamped_sidecar
 from halo.data.preprocessed.tokenization import (
     resolve_label_eos_token_ids,
-    supports_batched_text_tokenization,
     tokenize_and_pack_text_dataset,
     tokenize_dataset,
     tokenize_vlm_dataset,
@@ -126,27 +126,15 @@ def _resolve_baked_splits(dataset: Dataset | DatasetDict) -> tuple[Dataset | Non
 
 def supports_fused_text_packing(dataset: Dataset, tokenizer: Any, config: PreprocessingConfig) -> bool:
     """Whether raw text alone determines which documents enter the BFD batches."""
-    text = dataset.features.get(config.text_field)
     return (
-        config.mode == "text"
-        and config.pack_sequences
+        config.pack_sequences
         and config.packing_strategy == "bfd"
         and config.max_length > 0
         and not config.is_vlm
         and not config.train_on_completions_only
-        and config.tokenizer_backend == "hf"
         and config.append_eos
-        and dataset.format["type"] is None
-        and dataset.format["columns"] == dataset.column_names
-        and len(dataset) > 0
-        and isinstance(text, Value)
-        and text.dtype in ("string", "large_string")
-        # The scalar map can carry source types into columns that it replaces.
-        and not {"input_ids", "attention_mask"}.intersection(dataset.column_names)
-        and supports_batched_text_tokenization(tokenizer)
-        and tokenizer.eos_token_id is not None
-        # Datasets can infer int64 for a vocabulary with IDs outside Arrow's optimized int32 type.
-        and max(tokenizer.backend_tokenizer.get_vocab().values(), default=0) < 2**31
+        and getattr(tokenizer, "eos_token_id", None) is not None
+        and supports_raw_text_batches(dataset, tokenizer, config)
     )
 
 
