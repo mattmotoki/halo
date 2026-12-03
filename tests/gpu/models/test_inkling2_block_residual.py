@@ -1,7 +1,5 @@
 #!/usr/bin/env python
-"""Inkling 2's block attention residual at Inkling-2-Small's width (4608), over the eight finished blocks of the final
-residual, 8,192 tokens, one and three queries: the toolkit's matmul forward matches upstream's residual, which
-transformers 5.24 runs as the eager attention, and peaks no higher in its forward and backward."""
+"""Compare Halo's block attention residual with upstream at Inkling-2-Small's width and eight finished blocks."""
 
 import time
 from types import SimpleNamespace
@@ -64,6 +62,7 @@ def check_matches_upstream_in_no_more_memory(num_queries: int) -> None:
 
 @gpu_test_main(exact_world_size=1, prefix="inkling2_block_residual", partial_state=False)
 def run(ctx) -> dict:
+    torch.set_float32_matmul_precision("highest")
     checks: dict[str, bool] = {}
     record_check(checks, "one_query", lambda: check_matches_upstream_in_no_more_memory(1))
     record_check(checks, "three_queries", lambda: check_matches_upstream_in_no_more_memory(3))

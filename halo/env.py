@@ -57,6 +57,10 @@ def env_flag(name: str, default: bool = False) -> bool:
     return default
 
 
+def uses_inkling2_fused_residual() -> bool:
+    return env_flag("HALO_INKLING2_FUSED_RESIDUAL", True)
+
+
 @overload
 def env_int(name: str, default: int) -> int: ...
 @overload
