@@ -1,0 +1,357 @@
+✓ Initialized. View run at 
+https://modal.com/apps/mhmotoki/main/ap-vIIRUSvgxkb0gnlCWlxQ1m
+✓ Created objects.
+├── ✓ Uploaded 
+│   /Users/matt/repos/competitions/halo-competition/runners/modal_opt_cpu_bake.p
+│   y
+└── ✓ Created Function run_cpu_pilot.
+Cloning into '/tmp/halo-cpu'...
+warning: remote HEAD refers to nonexistent ref, unable to checkout
+Switched to a new branch 'opt-cpu-bake'
+branch 'opt-cpu-bake' set up to track 'origin/opt-cpu-bake'.
+halo.__file__ = /tmp/halo-cpu/halo/__init__.py
+cpu_count = 32 affinity = 32
+[INFO|configuration_utils.py:1037] 2026-12-03 03:56:19,914 >> loading configuration file config.json from cache at /mnt/halo/hf/hub/models--Qwen--Qwen3-4B-Instruct-2507/snapshots/cdbee75f17c01a7cc42f958dc650907174af0554/config.json
+[INFO|configuration_utils.py:1109] 2026-12-03 03:56:19,922 >> Model config Qwen3Config {
+  "architectures": [
+    "Qwen3ForCausalLM"
+  ],
+  "attention_bias": false,
+  "attention_dropout": 0.0,
+  "bos_token_id": 151643,
+  "dtype": "bfloat16",
+  "eos_token_id": 151645,
+  "head_dim": 128,
+  "hidden_act": "silu",
+  "hidden_size": 2560,
+  "initializer_range": 0.02,
+  "intermediate_size": 9728,
+  "layer_types": [
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention"
+  ],
+  "max_position_embeddings": 262144,
+  "max_window_layers": 36,
+  "model_type": "qwen3",
+  "num_attention_heads": 32,
+  "num_hidden_layers": 36,
+  "num_key_value_heads": 8,
+  "pad_token_id": null,
+  "rms_norm_eps": 1e-06,
+  "rope_parameters": {
+    "rope_theta": 5000000,
+    "rope_type": "default"
+  },
+  "sliding_window": null,
+  "tie_word_embeddings": true,
+  "transformers_version": "5.24.1",
+  "use_cache": true,
+  "use_sliding_window": false,
+  "vocab_size": 151936
+}
+
+qwen3-4b tokenizer = <class 'transformers.models.qwen2.tokenization_qwen2.Qwen2Tokenizer'> supports_batched = True
+
+========== RUNNING gemma4-26b-a4b-data-processing-cpu16 ==========
+[compare] scratch root /mnt/halo/reference-cpu-w3 (from --root)
+[compare] gemma4-26b-a4b-data-processing-cpu16: 6 measured launches and 2 discarded warm-up launches, each a cold data-processing run over the whole sample on 16 pinned CPUs. A launch an earlier run of the same base, head and kit finished is read back.
+
+[1AFetching 7 files:   0%|          | 0/7 [00:00<?, ?it/s]
+[1AFetching 7 files:  43%|████▎     | 3/7 [00:00<00:00, 26.49it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+
+[1AFetching 7 files:  86%|████████▌ | 6/7 [00:00<00:00, 18.78it/s]
+[1AFetching 7 files: 100%|██████████| 7/7 [00:00<00:00, 22.78it/s]
+[compare] gemma4-26b-a4b-data-processing-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/gemma4-26b-a4b-data-processing-cpu16/sample/warm-up-head
+[compare] gemma4-26b-a4b-data-processing-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/gemma4-26b-a4b-data-processing-cpu16/sample/warm-up-base
+[compare] gemma4-26b-a4b-data-processing-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/gemma4-26b-a4b-data-processing-cpu16/sample/base-1
+[compare] gemma4-26b-a4b-data-processing-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/gemma4-26b-a4b-data-processing-cpu16/sample/head-1
+[compare] gemma4-26b-a4b-data-processing-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/gemma4-26b-a4b-data-processing-cpu16/sample/head-2
+[compare] gemma4-26b-a4b-data-processing-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/gemma4-26b-a4b-data-processing-cpu16/sample/base-2
+[compare] gemma4-26b-a4b-data-processing-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/gemma4-26b-a4b-data-processing-cpu16/sample/base-3
+[compare] gemma4-26b-a4b-data-processing-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/gemma4-26b-a4b-data-processing-cpu16/sample/head-3
+gemma4-26b-a4b-data-processing-cpu16: base db5cca3f2f52, head 9326b6812045
+CPU only: 16 map workers on CPUs 0-15
+point                          base rows/s         head rows/s  speedup  checks
+whole sample                       2,198.5             5,430.1    2.470  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
+gain (geometric mean over 1 of 1 points): 2.470 (+147.0%, 1 points outside noise)
+[compare] wrote /mnt/halo/reference-cpu-w3/results/gemma4-26b-a4b-data-processing-cpu16/result.json
+=== REPORT: gemma4-26b-a4b-data-processing-cpu16 (rc=0) ===
+gemma4-26b-a4b-data-processing-cpu16: base db5cca3f2f52, head 9326b6812045
+CPU only: 16 map workers on CPUs 0-15
+point                          base rows/s         head rows/s  speedup  checks
+whole sample                       2,198.5             5,430.1    2.470  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
+gain (geometric mean over 1 of 1 points): 2.470 (+147.0%, 1 points outside noise)
+
+result:
+  metric: rows per second over the whole pinned text sample, on 16 pinned CPUs
+  unit: rows/s
+  repeats: 3
+  baseline: 2198.5
+  value: 5430.1
+  conditions: 'reference row gemma4-26b-a4b-data-processing-cpu16 (scripts/benchmarks/reference/rows.yaml), CPU only, 16 map
+    workers on CPUs 0-15, a cold run of the whole sample per launch, one discarded warm-up launch per side, 3 interleaved
+    repeats per side, base db5cca3f2f529557a50dc9c76d116469dfbbdb32, gain 2.4699 (+146.99%): the geometric mean of the speedups
+    of the 1 points both sides fit, a point within noise counted as 1.0 (none). Not measured: none. Checks passed on every
+    repeat: inputs, batch_digests, cold_launches, whole_launch. Seconds from launch to exit, the median base/head and the
+    head''s warm-up launch: whole sample 75.4/46.9, 50.2. Seconds the head''s median saves in the clock and from launch to
+    exit: whole sample 27.1/28.5. The head''s warm-up launch in the clock over its measured median: whole sample 1.02. CPU
+    seconds in the clock per pinned CPU and second, the median base/head: whole sample 0.58/0.63 by process tree, -/- by cgroup.'
+  points:
+  - label: whole sample
+    baseline: 2198.5
+    value: 5430.1
+
+
+
+
+========== RUNNING mistral-small-4-data-processing-cpu16 ==========
+[compare] scratch root /mnt/halo/reference-cpu-w3 (from --root)
+[compare] mistral-small-4-data-processing-cpu16: 6 measured launches and 2 discarded warm-up launches, each a cold data-processing run over the whole sample on 16 pinned CPUs. A launch an earlier run of the same base, head and kit finished is read back.
+
+[1AFetching 11 files:   0%|          | 0/11 [00:00<?, ?it/s]
+[1AFetching 11 files:  18%|█▊        | 2/11 [00:00<00:00, 15.41it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+
+[1AFetching 11 files:  36%|███▋      | 4/11 [00:00<00:00, 15.34it/s]
+[1AFetching 11 files:  55%|█████▍    | 6/11 [00:00<00:00, 10.99it/s]
+[1AFetching 11 files: 100%|██████████| 11/11 [00:01<00:00,  6.78it/s]Fetching 11 files: 100%|██████████| 11/11 [00:01<00:00,  7.76it/s]
+[compare] mistral-small-4-data-processing-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/mistral-small-4-data-processing-cpu16/sample/warm-up-head
+[compare] mistral-small-4-data-processing-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/mistral-small-4-data-processing-cpu16/sample/warm-up-base
+[compare] mistral-small-4-data-processing-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/mistral-small-4-data-processing-cpu16/sample/base-1
+[compare] mistral-small-4-data-processing-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/mistral-small-4-data-processing-cpu16/sample/head-1
+[compare] mistral-small-4-data-processing-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/mistral-small-4-data-processing-cpu16/sample/head-2
+[compare] mistral-small-4-data-processing-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/mistral-small-4-data-processing-cpu16/sample/base-2
+[compare] mistral-small-4-data-processing-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/mistral-small-4-data-processing-cpu16/sample/base-3
+[compare] mistral-small-4-data-processing-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/mistral-small-4-data-processing-cpu16/sample/head-3
+mistral-small-4-data-processing-cpu16: base db5cca3f2f52, head 9326b6812045
+CPU only: 16 map workers on CPUs 0-15
+point                          base rows/s         head rows/s  speedup  checks
+whole sample                       2,818.6             5,419.2    1.923  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
+gain (geometric mean over 1 of 1 points): 1.923 (+92.3%, 1 points outside noise)
+[compare] wrote /mnt/halo/reference-cpu-w3/results/mistral-small-4-data-processing-cpu16/result.json
+=== REPORT: mistral-small-4-data-processing-cpu16 (rc=0) ===
+mistral-small-4-data-processing-cpu16: base db5cca3f2f52, head 9326b6812045
+CPU only: 16 map workers on CPUs 0-15
+point                          base rows/s         head rows/s  speedup  checks
+whole sample                       2,818.6             5,419.2    1.923  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
+gain (geometric mean over 1 of 1 points): 1.923 (+92.3%, 1 points outside noise)
+
+result:
+  metric: rows per second over the whole pinned text sample, on 16 pinned CPUs
+  unit: rows/s
+  repeats: 3
+  baseline: 2818.6
+  value: 5419.2
+  conditions: 'reference row mistral-small-4-data-processing-cpu16 (scripts/benchmarks/reference/rows.yaml), CPU only, 16
+    map workers on CPUs 0-15, a cold run of the whole sample per launch, one discarded warm-up launch per side, 3 interleaved
+    repeats per side, base db5cca3f2f529557a50dc9c76d116469dfbbdb32, gain 1.9226 (+92.26%): the geometric mean of the speedups
+    of the 1 points both sides fit, a point within noise counted as 1.0 (none). Not measured: none. Checks passed on every
+    repeat: inputs, batch_digests, cold_launches, whole_launch. Seconds from launch to exit, the median base/head and the
+    head''s warm-up launch: whole sample 66.6/47.3, 48.7. Seconds the head''s median saves in the clock and from launch to
+    exit: whole sample 17.0/19.3. The head''s warm-up launch in the clock over its measured median: whole sample 0.94. CPU
+    seconds in the clock per pinned CPU and second, the median base/head: whole sample 0.65/0.64 by process tree, -/- by cgroup.'
+  points:
+  - label: whole sample
+    baseline: 2818.6
+    value: 5419.2
+
+
+
+
+========== RUNNING nemotron-3.5-lightning-data-processing-cpu16 ==========
+[compare] scratch root /mnt/halo/reference-cpu-w3 (from --root)
+[compare] nemotron-3.5-lightning-data-processing-cpu16: 6 measured launches and 2 discarded warm-up launches, each a cold data-processing run over the whole sample on 16 pinned CPUs. A launch an earlier run of the same base, head and kit finished is read back.
+
+[1AFetching 7 files:   0%|          | 0/7 [00:00<?, ?it/s]
+[1AFetching 7 files:  29%|██▊       | 2/7 [00:00<00:00, 19.67it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+
+[1AFetching 7 files:  86%|████████▌ | 6/7 [00:00<00:00, 19.26it/s]
+[1AFetching 7 files: 100%|██████████| 7/7 [00:00<00:00, 22.31it/s]
+[compare] nemotron-3.5-lightning-data-processing-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/nemotron-3.5-lightning-data-processing-cpu16/sample/warm-up-head
+[compare] nemotron-3.5-lightning-data-processing-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/nemotron-3.5-lightning-data-processing-cpu16/sample/warm-up-base
+[compare] nemotron-3.5-lightning-data-processing-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/nemotron-3.5-lightning-data-processing-cpu16/sample/base-1
+[compare] nemotron-3.5-lightning-data-processing-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/nemotron-3.5-lightning-data-processing-cpu16/sample/head-1
+[compare] nemotron-3.5-lightning-data-processing-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/nemotron-3.5-lightning-data-processing-cpu16/sample/head-2
+[compare] nemotron-3.5-lightning-data-processing-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/nemotron-3.5-lightning-data-processing-cpu16/sample/base-2
+[compare] nemotron-3.5-lightning-data-processing-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/nemotron-3.5-lightning-data-processing-cpu16/sample/base-3
+[compare] nemotron-3.5-lightning-data-processing-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/nemotron-3.5-lightning-data-processing-cpu16/sample/head-3
+nemotron-3.5-lightning-data-processing-cpu16: base db5cca3f2f52, head 9326b6812045
+CPU only: 16 map workers on CPUs 0-15
+point                          base rows/s         head rows/s  speedup  checks
+whole sample                       2,776.4             6,390.6    2.302  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
+gain (geometric mean over 1 of 1 points): 2.302 (+130.2%, 1 points outside noise)
+[compare] wrote /mnt/halo/reference-cpu-w3/results/nemotron-3.5-lightning-data-processing-cpu16/result.json
+=== REPORT: nemotron-3.5-lightning-data-processing-cpu16 (rc=0) ===
+nemotron-3.5-lightning-data-processing-cpu16: base db5cca3f2f52, head 9326b6812045
+CPU only: 16 map workers on CPUs 0-15
+point                          base rows/s         head rows/s  speedup  checks
+whole sample                       2,776.4             6,390.6    2.302  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
+gain (geometric mean over 1 of 1 points): 2.302 (+130.2%, 1 points outside noise)
+
+result:
+  metric: rows per second over the whole pinned text sample, on 16 pinned CPUs
+  unit: rows/s
+  repeats: 3
+  baseline: 2776.4
+  value: 6390.6
+  conditions: 'reference row nemotron-3.5-lightning-data-processing-cpu16 (scripts/benchmarks/reference/rows.yaml), CPU only,
+    16 map workers on CPUs 0-15, a cold run of the whole sample per launch, one discarded warm-up launch per side, 3 interleaved
+    repeats per side, base db5cca3f2f529557a50dc9c76d116469dfbbdb32, gain 2.3018 (+130.18%): the geometric mean of the speedups
+    of the 1 points both sides fit, a point within noise counted as 1.0 (none). Not measured: none. Checks passed on every
+    repeat: inputs, batch_digests, cold_launches, whole_launch. Seconds from launch to exit, the median base/head and the
+    head''s warm-up launch: whole sample 65.8/44.7, 47.6. Seconds the head''s median saves in the clock and from launch to
+    exit: whole sample 20.4/21.1. The head''s warm-up launch in the clock over its measured median: whole sample 1.06. CPU
+    seconds in the clock per pinned CPU and second, the median base/head: whole sample 0.67/0.67 by process tree, -/- by cgroup.'
+  points:
+  - label: whole sample
+    baseline: 2776.4
+    value: 6390.6
+
+
+
+
+========== RUNNING muse-glimmer-30b-data-processing-cpu16 ==========
+[compare] scratch root /mnt/halo/reference-cpu-w3 (from --root)
+[compare] muse-glimmer-30b-data-processing-cpu16: 6 measured launches and 2 discarded warm-up launches, each a cold data-processing run over the whole sample on 16 pinned CPUs. A launch an earlier run of the same base, head and kit finished is read back.
+
+[1AFetching 7 files:   0%|          | 0/7 [00:00<?, ?it/s]
+[1AFetching 7 files:  43%|████▎     | 3/7 [00:00<00:00, 25.29it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+
+[1AFetching 7 files:  86%|████████▌ | 6/7 [00:00<00:00, 16.38it/s]
+[1AFetching 7 files: 100%|██████████| 7/7 [00:00<00:00, 20.04it/s]
+[compare] muse-glimmer-30b-data-processing-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/muse-glimmer-30b-data-processing-cpu16/sample/warm-up-head
+[compare] muse-glimmer-30b-data-processing-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/muse-glimmer-30b-data-processing-cpu16/sample/warm-up-base
+[compare] muse-glimmer-30b-data-processing-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/muse-glimmer-30b-data-processing-cpu16/sample/base-1
+[compare] muse-glimmer-30b-data-processing-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/muse-glimmer-30b-data-processing-cpu16/sample/head-1
+[compare] muse-glimmer-30b-data-processing-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/muse-glimmer-30b-data-processing-cpu16/sample/head-2
+[compare] muse-glimmer-30b-data-processing-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/muse-glimmer-30b-data-processing-cpu16/sample/base-2
+[compare] muse-glimmer-30b-data-processing-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/muse-glimmer-30b-data-processing-cpu16/sample/base-3
+[compare] muse-glimmer-30b-data-processing-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/muse-glimmer-30b-data-processing-cpu16/sample/head-3
+muse-glimmer-30b-data-processing-cpu16: base db5cca3f2f52, head 9326b6812045
+CPU only: 16 map workers on CPUs 0-15
+point                          base rows/s         head rows/s  speedup  checks
+whole sample                       2,844.3             5,988.4    2.105  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
+gain (geometric mean over 1 of 1 points): 2.105 (+110.5%, 1 points outside noise)
+[compare] wrote /mnt/halo/reference-cpu-w3/results/muse-glimmer-30b-data-processing-cpu16/result.json
+=== REPORT: muse-glimmer-30b-data-processing-cpu16 (rc=0) ===
+muse-glimmer-30b-data-processing-cpu16: base db5cca3f2f52, head 9326b6812045
+CPU only: 16 map workers on CPUs 0-15
+point                          base rows/s         head rows/s  speedup  checks
+whole sample                       2,844.3             5,988.4    2.105  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
+gain (geometric mean over 1 of 1 points): 2.105 (+110.5%, 1 points outside noise)
+
+result:
+  metric: rows per second over the whole pinned text sample, on 16 pinned CPUs
+  unit: rows/s
+  repeats: 3
+  baseline: 2844.3
+  value: 5988.4
+  conditions: 'reference row muse-glimmer-30b-data-processing-cpu16 (scripts/benchmarks/reference/rows.yaml), CPU only, 16
+    map workers on CPUs 0-15, a cold run of the whole sample per launch, one discarded warm-up launch per side, 3 interleaved
+    repeats per side, base db5cca3f2f529557a50dc9c76d116469dfbbdb32, gain 2.1054 (+110.54%): the geometric mean of the speedups
+    of the 1 points both sides fit, a point within noise counted as 1.0 (none). Not measured: none. Checks passed on every
+    repeat: inputs, batch_digests, cold_launches, whole_launch. Seconds from launch to exit, the median base/head and the
+    head''s warm-up launch: whole sample 63.3/43.7, 47.7. Seconds the head''s median saves in the clock and from launch to
+    exit: whole sample 18.5/19.6. The head''s warm-up launch in the clock over its measured median: whole sample 1.08. CPU
+    seconds in the clock per pinned CPU and second, the median base/head: whole sample 0.64/0.61 by process tree, -/- by cgroup.'
+  points:
+  - label: whole sample
+    baseline: 2844.3
+    value: 5988.4
+
+
+
+
+========== RUNNING muse-spark-open-data-processing-cpu16 ==========
+[compare] scratch root /mnt/halo/reference-cpu-w3 (from --root)
+[compare] muse-spark-open-data-processing-cpu16: 6 measured launches and 2 discarded warm-up launches, each a cold data-processing run over the whole sample on 16 pinned CPUs. A launch an earlier run of the same base, head and kit finished is read back.
+
+[1AFetching 8 files:   0%|          | 0/8 [00:00<?, ?it/s]
+[1AFetching 8 files:  38%|███▊      | 3/8 [00:00<00:00, 21.57it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+
+[1AFetching 8 files:  75%|███████▌  | 6/8 [00:00<00:00, 17.32it/s]Fetching 8 files: 100%|██████████| 8/8 [00:00<00:00, 19.50it/s]
+[compare] muse-spark-open-data-processing-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/muse-spark-open-data-processing-cpu16/sample/warm-up-head
+[compare] muse-spark-open-data-processing-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/muse-spark-open-data-processing-cpu16/sample/warm-up-base
+Task's current input(s) ["in-01M8X0PASMGNM3HXTCQRSHFD3S:1796270140213-0"] cancelled because: Task's current input in-01M8X0PASMGNM3HXTCQRSHFD3S:1796270140213-0 hit its timeout of 2400s
+[modal-client] 2026-12-03T04:35:45+0000 Received a cancellation signal while processing input ('in-01M8X0PASMGNM3HXTCQRSHFD3S:1796270140213-0',)
+[modal-client] 2026-12-03T04:35:45+0000 Successfully canceled input ('in-01M8X0PASMGNM3HXTCQRSHFD3S:1796270140213-0',)
+Stopping app - uncaught exception raised locally: FunctionTimeoutError("Task's current input in-01M8X0PASMGNM3HXTCQRSHFD3S:1796270140213-0 hit its timeout of 2400s").
+Runner terminated.
+╭───────────────────── Traceback (most recent call last) ──────────────────────╮
+│ /Users/matt/repos/competitions/halo-competition/runners/modal_opt_cpu_bake.p │
+│ y:107 in main                                                                │
+│                                                                              │
+│   106 │   row_list = [r.strip() for r in rows.split(",") if r.strip()]       │
+│ ❱ 107 │   out = run_cpu_pilot.remote(rows=row_list)                          │
+│   108 │   print("\n================ FINAL SUMMARY ================\n")       │
+│                                                                              │
+│ /Users/matt/.local/share/uv/tools/modal/lib/python3.14/site-packages/modal/_ │
+│ object.py:49 in wrapped                                                      │
+│                                                                              │
+│    48 │   │   await self.hydrate()                                           │
+│ ❱  49 │   │   return await method(self, *args, **kwargs)                     │
+│    50                                                                        │
+│                                                                              │
+│ /Users/matt/.local/share/uv/tools/modal/lib/python3.14/site-packages/modal/_ │
+│ functions.py:2106 in remote                                                  │
+│                                                                              │
+│   2105 │   │                                                                 │
+│ ❱ 2106 │   │   return await self._call_function(args, kwargs)                │
+│   2107                                                                       │
+│                                                                              │
+│ /Users/matt/.local/share/uv/tools/modal/lib/python3.14/site-packages/modal/_ │
+│ functions.py:2041 in _call_function                                          │
+│                                                                              │
+│   2040 │   │                                                                 │
+│ ❱ 2041 │   │   return await invocation.run_function()                        │
+│   2042                                                                       │
+│                                                                              │
+│ /Users/matt/.local/share/uv/tools/modal/lib/python3.14/site-packages/modal/_ │
+│ functions.py:456 in run_function                                             │
+│                                                                              │
+│    455 │   │   │   # No more retries left.                                   │
+│ ❱  456 │   │   │   return await _process_result(                             │
+│    457 │   │   │   │   await_response.output.result, await_response.output.d │
+│                                                                              │
+│ /Users/matt/.local/share/uv/tools/modal/lib/python3.14/site-packages/modal/_ │
+│ utils/function_utils.py:550 in _process_result                               │
+│                                                                              │
+│   549 │   if result.status == api_pb2.GenericResult.GENERIC_STATUS_TIMEOUT:  │
+│ ❱ 550 │   │   raise FunctionTimeoutError(result.exception)                   │
+│   551 │   elif result.status == api_pb2.GenericResult.GENERIC_STATUS_INTERNA │
+╰──────────────────────────────────────────────────────────────────────────────╯
+FunctionTimeoutError: Task's current input 
+in-01M8X0PASMGNM3HXTCQRSHFD3S:1796270140213-0 hit its timeout of 2400s

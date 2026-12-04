@@ -1,0 +1,452 @@
+✓ Initialized. View run at 
+https://modal.com/apps/mhmotoki/main/ap-2V88QZsjK7nfb5EFhkyn3t
+Building image im-slf1qJFRsu7spJ4X94DJnv
+
+=> Step 0: FROM base
+
+=> Step 1: ENV HALO_IN_CONTAINER=1
+
+=> Step 2: ENV PYTHONDONTWRITEBYTECODE=1
+
+=> Step 3: ENV HF_HOME=/mnt/halo/hf
+
+=> Step 4: ENV HF_DATASETS_CACHE=/mnt/halo/hf/datasets
+
+=> Step 5: ENV HALO_DATA_ROOT=/mnt/halo
+
+=> Step 6: ENV REF_ROOT=/mnt/halo/reference-cpu-w3
+Saving image...
+Image saved, took 2.58s
+
+Built image im-slf1qJFRsu7spJ4X94DJnv in 4.06s
+
+
+✓ Created objects.
+├── ✓ Uploaded 
+│   /Users/matt/repos/competitions/halo-competition/runners/modal_opt_cpu_bake.p
+│   y
+└── ✓ Created Function run_cpu_pilot.
+Cloning into '/tmp/halo-cpu'...
+warning: remote HEAD refers to nonexistent ref, unable to checkout
+branch 'opt-cpu-bake' set up to track 'origin/opt-cpu-bake'.
+Switched to a new branch 'opt-cpu-bake'
+halo.__file__ = /tmp/halo-cpu/halo/__init__.py
+cpu_count = 32 affinity = 32
+[INFO|configuration_utils.py:1037] 2026-12-03 03:25:13,655 >> loading configuration file config.json from cache at /mnt/halo/hf/hub/models--Qwen--Qwen3-4B-Instruct-2507/snapshots/cdbee75f17c01a7cc42f958dc650907174af0554/config.json
+[INFO|configuration_utils.py:1109] 2026-12-03 03:25:13,661 >> Model config Qwen3Config {
+  "architectures": [
+    "Qwen3ForCausalLM"
+  ],
+  "attention_bias": false,
+  "attention_dropout": 0.0,
+  "bos_token_id": 151643,
+  "dtype": "bfloat16",
+  "eos_token_id": 151645,
+  "head_dim": 128,
+  "hidden_act": "silu",
+  "hidden_size": 2560,
+  "initializer_range": 0.02,
+  "intermediate_size": 9728,
+  "layer_types": [
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention",
+    "full_attention"
+  ],
+  "max_position_embeddings": 262144,
+  "max_window_layers": 36,
+  "model_type": "qwen3",
+  "num_attention_heads": 32,
+  "num_hidden_layers": 36,
+  "num_key_value_heads": 8,
+  "pad_token_id": null,
+  "rms_norm_eps": 1e-06,
+  "rope_parameters": {
+    "rope_theta": 5000000,
+    "rope_type": "default"
+  },
+  "sliding_window": null,
+  "tie_word_embeddings": true,
+  "transformers_version": "5.24.1",
+  "use_cache": true,
+  "use_sliding_window": false,
+  "vocab_size": 151936
+}
+
+qwen3-4b tokenizer = <class 'transformers.models.qwen2.tokenization_qwen2.Qwen2Tokenizer'> supports_batched = True
+
+========== RUNNING qwen3-4b-tokenization-cpu16 ==========
+[compare] scratch root /mnt/halo/reference-cpu-w3 (from --root)
+[compare] qwen3-4b-tokenization-cpu16: 6 measured launches and 2 discarded warm-up launches, each a cold tokenization run over the whole sample on 16 pinned CPUs. A launch an earlier run of the same base, head and kit finished is read back.
+/usr/local/lib/python3.12/dist-packages/fla/utils/hardware.py:62: UserWarning: Triton is not supported on current platform, roll back to CPU.
+  _cpu_device_warning()
+{
+ "repo": "HuggingFaceFW/fineweb-edu",
+ "revision": "87f09149ef4734204d70ed1d046ddc9ca3f2b8f9",
+ "file": "sample/10BT/000_00000.parquet",
+ "rows": 100000,
+ "columns": [
+  "id",
+  "text"
+ ],
+ "file_sha256": "6c28be092469c33d983d50786511908b4a77261e8dda3c677e8c2d04f1889bcf",
+ "text_sha256": "387c4828c71b4461d730216b73216f3bd748445a3dada02bd49e5a1d554933c5"
+}
+
+[1AFetching 7 files:   0%|          | 0/7 [00:00<?, ?it/s]
+[1AFetching 7 files: 100%|██████████| 7/7 [00:00<00:00, 888.01it/s]
+[compare] qwen3-4b-tokenization-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/qwen3-4b-tokenization-cpu16/sample/warm-up-head
+[compare] qwen3-4b-tokenization-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/qwen3-4b-tokenization-cpu16/sample/warm-up-base
+[compare] qwen3-4b-tokenization-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/qwen3-4b-tokenization-cpu16/sample/base-1
+[compare] qwen3-4b-tokenization-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/qwen3-4b-tokenization-cpu16/sample/head-1
+[compare] qwen3-4b-tokenization-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/qwen3-4b-tokenization-cpu16/sample/head-2
+[compare] qwen3-4b-tokenization-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/qwen3-4b-tokenization-cpu16/sample/base-2
+[compare] qwen3-4b-tokenization-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/qwen3-4b-tokenization-cpu16/sample/base-3
+[compare] qwen3-4b-tokenization-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/qwen3-4b-tokenization-cpu16/sample/head-3
+qwen3-4b-tokenization-cpu16: base db5cca3f2f52, head 9326b6812045
+CPU only: 16 map workers on CPUs 0-15
+point                   base text-tokens/s  head text-tokens/s  speedup  checks
+whole sample                   3,723,341.3         7,738,689.5    2.078  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
+gain (geometric mean over 1 of 1 points): 2.078 (+107.8%, 1 points outside noise)
+[compare] wrote /mnt/halo/reference-cpu-w3/results/qwen3-4b-tokenization-cpu16/result.json
+=== REPORT: qwen3-4b-tokenization-cpu16 (rc=0) ===
+qwen3-4b-tokenization-cpu16: base db5cca3f2f52, head 9326b6812045
+CPU only: 16 map workers on CPUs 0-15
+point                   base text-tokens/s  head text-tokens/s  speedup  checks
+whole sample                   3,723,341.3         7,738,689.5    2.078  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
+gain (geometric mean over 1 of 1 points): 2.078 (+107.8%, 1 points outside noise)
+
+result:
+  metric: text-tokens per second over the whole pinned text sample, on 16 pinned CPUs
+  unit: text-tokens/s
+  repeats: 3
+  baseline: 3723341.3
+  value: 7738689.5
+  conditions: 'reference row qwen3-4b-tokenization-cpu16 (scripts/benchmarks/reference/rows.yaml), CPU only, 16 map workers
+    on CPUs 0-15, a cold run of the whole sample per launch, one discarded warm-up launch per side, 3 interleaved repeats
+    per side, base db5cca3f2f529557a50dc9c76d116469dfbbdb32, gain 2.0784 (+107.84%): the geometric mean of the speedups of
+    the 1 points both sides fit, a point within noise counted as 1.0 (none). Not measured: none. Checks passed on every repeat:
+    inputs, batch_digests, cold_launches, whole_launch. Seconds from launch to exit, the median base/head and the head''s
+    warm-up launch: whole sample 56.6/40.1, 46.4. Seconds the head''s median saves in the clock and from launch to exit: whole
+    sample 14.5/16.5. The head''s warm-up launch in the clock over its measured median: whole sample 1.01. CPU seconds in
+    the clock per pinned CPU and second, the median base/head: whole sample 0.69/0.69 by process tree, -/- by cgroup.'
+  points:
+  - label: whole sample
+    baseline: 3723341.3
+    value: 7738689.5
+
+
+
+
+========== RUNNING qwen3-4b-data-processing-cpu16 ==========
+[compare] scratch root /mnt/halo/reference-cpu-w3 (from --root)
+[compare] qwen3-4b-data-processing-cpu16: 6 measured launches and 2 discarded warm-up launches, each a cold data-processing run over the whole sample on 16 pinned CPUs. A launch an earlier run of the same base, head and kit finished is read back.
+
+[1AFetching 7 files:   0%|          | 0/7 [00:00<?, ?it/s]
+[1AFetching 7 files: 100%|██████████| 7/7 [00:00<00:00, 877.65it/s]
+[compare] qwen3-4b-data-processing-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/qwen3-4b-data-processing-cpu16/sample/warm-up-head
+[compare] qwen3-4b-data-processing-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/qwen3-4b-data-processing-cpu16/sample/warm-up-base
+[compare] qwen3-4b-data-processing-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/qwen3-4b-data-processing-cpu16/sample/base-1
+[compare] qwen3-4b-data-processing-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/qwen3-4b-data-processing-cpu16/sample/head-1
+[compare] qwen3-4b-data-processing-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/qwen3-4b-data-processing-cpu16/sample/head-2
+[compare] qwen3-4b-data-processing-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/qwen3-4b-data-processing-cpu16/sample/base-2
+[compare] qwen3-4b-data-processing-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/qwen3-4b-data-processing-cpu16/sample/base-3
+[compare] qwen3-4b-data-processing-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/qwen3-4b-data-processing-cpu16/sample/head-3
+qwen3-4b-data-processing-cpu16: base db5cca3f2f52, head 9326b6812045
+CPU only: 16 map workers on CPUs 0-15
+point                          base rows/s         head rows/s  speedup  checks
+whole sample                       3,476.9             7,238.5    2.082  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
+gain (geometric mean over 1 of 1 points): 2.082 (+108.2%, 1 points outside noise)
+[compare] wrote /mnt/halo/reference-cpu-w3/results/qwen3-4b-data-processing-cpu16/result.json
+=== REPORT: qwen3-4b-data-processing-cpu16 (rc=0) ===
+qwen3-4b-data-processing-cpu16: base db5cca3f2f52, head 9326b6812045
+CPU only: 16 map workers on CPUs 0-15
+point                          base rows/s         head rows/s  speedup  checks
+whole sample                       3,476.9             7,238.5    2.082  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
+gain (geometric mean over 1 of 1 points): 2.082 (+108.2%, 1 points outside noise)
+
+result:
+  metric: rows per second over the whole pinned text sample, on 16 pinned CPUs
+  unit: rows/s
+  repeats: 3
+  baseline: 3476.9
+  value: 7238.5
+  conditions: 'reference row qwen3-4b-data-processing-cpu16 (scripts/benchmarks/reference/rows.yaml), CPU only, 16 map workers
+    on CPUs 0-15, a cold run of the whole sample per launch, one discarded warm-up launch per side, 3 interleaved repeats
+    per side, base db5cca3f2f529557a50dc9c76d116469dfbbdb32, gain 2.0819 (+108.19%): the geometric mean of the speedups of
+    the 1 points both sides fit, a point within noise counted as 1.0 (none). Not measured: none. Checks passed on every repeat:
+    inputs, batch_digests, cold_launches, whole_launch. Seconds from launch to exit, the median base/head and the head''s
+    warm-up launch: whole sample 53.0/38.1, 40.6. Seconds the head''s median saves in the clock and from launch to exit: whole
+    sample 14.9/14.9. The head''s warm-up launch in the clock over its measured median: whole sample 1.01. CPU seconds in
+    the clock per pinned CPU and second, the median base/head: whole sample 0.68/0.68 by process tree, -/- by cgroup.'
+  points:
+  - label: whole sample
+    baseline: 3476.9
+    value: 7238.5
+
+
+
+
+========== RUNNING gpt-oss-20b-data-processing-cpu16 ==========
+[compare] scratch root /mnt/halo/reference-cpu-w3 (from --root)
+[compare] gpt-oss-20b-data-processing-cpu16: 6 measured launches and 2 discarded warm-up launches, each a cold data-processing run over the whole sample on 16 pinned CPUs. A launch an earlier run of the same base, head and kit finished is read back.
+
+[1AFetching 9 files:   0%|          | 0/9 [00:00<?, ?it/s]
+[1AFetching 9 files:  11%|█         | 1/9 [00:01<00:08,  1.09s/it]
+[1AFetching 9 files:  22%|██▏       | 2/9 [00:01<00:04,  1.73it/s]
+[1AFetching 9 files:  33%|███▎      | 3/9 [00:01<00:02,  2.74it/s]
+[1AFetching 9 files:  56%|█████▌    | 5/9 [00:01<00:00,  5.25it/s]
+[1AFetching 9 files:  78%|███████▊  | 7/9 [00:01<00:00,  6.36it/s]
+[1AFetching 9 files:  89%|████████▉ | 8/9 [00:01<00:00,  6.85it/s]
+[1AFetching 9 files: 100%|██████████| 9/9 [00:02<00:00,  6.02it/s]Fetching 9 files: 100%|██████████| 9/9 [00:02<00:00,  4.28it/s]
+[compare] gpt-oss-20b-data-processing-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/gpt-oss-20b-data-processing-cpu16/sample/warm-up-head
+[compare] gpt-oss-20b-data-processing-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/gpt-oss-20b-data-processing-cpu16/sample/warm-up-base
+[compare] gpt-oss-20b-data-processing-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/gpt-oss-20b-data-processing-cpu16/sample/base-1
+[compare] gpt-oss-20b-data-processing-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/gpt-oss-20b-data-processing-cpu16/sample/head-1
+[compare] gpt-oss-20b-data-processing-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/gpt-oss-20b-data-processing-cpu16/sample/head-2
+[compare] gpt-oss-20b-data-processing-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/gpt-oss-20b-data-processing-cpu16/sample/base-2
+[compare] gpt-oss-20b-data-processing-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/gpt-oss-20b-data-processing-cpu16/sample/base-3
+[compare] gpt-oss-20b-data-processing-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/gpt-oss-20b-data-processing-cpu16/sample/head-3
+gpt-oss-20b-data-processing-cpu16: base db5cca3f2f52, head 9326b6812045
+CPU only: 16 map workers on CPUs 0-15
+point                          base rows/s         head rows/s  speedup  checks
+whole sample                       4,072.7             8,293.2    2.036  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
+gain (geometric mean over 1 of 1 points): 2.036 (+103.6%, 1 points outside noise)
+[compare] wrote /mnt/halo/reference-cpu-w3/results/gpt-oss-20b-data-processing-cpu16/result.json
+=== REPORT: gpt-oss-20b-data-processing-cpu16 (rc=0) ===
+gpt-oss-20b-data-processing-cpu16: base db5cca3f2f52, head 9326b6812045
+CPU only: 16 map workers on CPUs 0-15
+point                          base rows/s         head rows/s  speedup  checks
+whole sample                       4,072.7             8,293.2    2.036  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
+gain (geometric mean over 1 of 1 points): 2.036 (+103.6%, 1 points outside noise)
+
+result:
+  metric: rows per second over the whole pinned text sample, on 16 pinned CPUs
+  unit: rows/s
+  repeats: 3
+  baseline: 4072.7
+  value: 8293.2
+  conditions: 'reference row gpt-oss-20b-data-processing-cpu16 (scripts/benchmarks/reference/rows.yaml), CPU only, 16 map
+    workers on CPUs 0-15, a cold run of the whole sample per launch, one discarded warm-up launch per side, 3 interleaved
+    repeats per side, base db5cca3f2f529557a50dc9c76d116469dfbbdb32, gain 2.0363 (+103.63%): the geometric mean of the speedups
+    of the 1 points both sides fit, a point within noise counted as 1.0 (none). Not measured: none. Checks passed on every
+    repeat: inputs, batch_digests, cold_launches, whole_launch. Seconds from launch to exit, the median base/head and the
+    head''s warm-up launch: whole sample 42.0/29.3, 30.9. Seconds the head''s median saves in the clock and from launch to
+    exit: whole sample 12.5/12.7. The head''s warm-up launch in the clock over its measured median: whole sample 1.02. CPU
+    seconds in the clock per pinned CPU and second, the median base/head: whole sample 0.62/0.61 by process tree, -/- by cgroup.'
+  points:
+  - label: whole sample
+    baseline: 4072.7
+    value: 8293.2
+
+
+
+
+========== RUNNING inkling2-small-data-processing-cpu16 ==========
+[compare] scratch root /mnt/halo/reference-cpu-w3 (from --root)
+[compare] inkling2-small-data-processing-cpu16: 6 measured launches and 2 discarded warm-up launches, each a cold data-processing run over the whole sample on 16 pinned CPUs. A launch an earlier run of the same base, head and kit finished is read back.
+
+[1AFetching 10 files:   0%|          | 0/10 [00:00<?, ?it/s]
+[1AFetching 10 files:  10%|█         | 1/10 [00:00<00:05,  1.72it/s]
+[1AFetching 10 files:  20%|██        | 2/10 [00:00<00:02,  3.22it/s]
+[1AFetching 10 files:  30%|███       | 3/10 [00:00<00:01,  3.69it/s]
+[1AFetching 10 files:  40%|████      | 4/10 [00:01<00:01,  4.77it/s]
+[1AFetching 10 files:  60%|██████    | 6/10 [00:01<00:00,  7.83it/s]
+[1AFetching 10 files:  80%|████████  | 8/10 [00:01<00:00,  8.20it/s]
+[1AFetching 10 files: 100%|██████████| 10/10 [00:01<00:00,  6.16it/s]Fetching 10 files: 100%|██████████| 10/10 [00:01<00:00,  5.44it/s]
+[compare] inkling2-small-data-processing-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/inkling2-small-data-processing-cpu16/sample/warm-up-head
+[compare] inkling2-small-data-processing-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/inkling2-small-data-processing-cpu16/sample/warm-up-base
+[compare] inkling2-small-data-processing-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/inkling2-small-data-processing-cpu16/sample/base-1
+[compare] inkling2-small-data-processing-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/inkling2-small-data-processing-cpu16/sample/head-1
+[compare] inkling2-small-data-processing-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/inkling2-small-data-processing-cpu16/sample/head-2
+[compare] inkling2-small-data-processing-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/inkling2-small-data-processing-cpu16/sample/base-2
+[compare] inkling2-small-data-processing-cpu16 whole sample base in /mnt/halo/reference-cpu-w3/results/inkling2-small-data-processing-cpu16/sample/base-3
+[compare] inkling2-small-data-processing-cpu16 whole sample head in /mnt/halo/reference-cpu-w3/results/inkling2-small-data-processing-cpu16/sample/head-3
+inkling2-small-data-processing-cpu16: base db5cca3f2f52, head 9326b6812045
+CPU only: 16 map workers on CPUs 0-15
+point                          base rows/s         head rows/s  speedup  checks
+whole sample                       3,885.0             8,184.6    2.107  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
+gain (geometric mean over 1 of 1 points): 2.107 (+110.7%, 1 points outside noise)
+[compare] wrote /mnt/halo/reference-cpu-w3/results/inkling2-small-data-processing-cpu16/result.json
+=== REPORT: inkling2-small-data-processing-cpu16 (rc=0) ===
+inkling2-small-data-processing-cpu16: base db5cca3f2f52, head 9326b6812045
+CPU only: 16 map workers on CPUs 0-15
+point                          base rows/s         head rows/s  speedup  checks
+whole sample                       3,885.0             8,184.6    2.107  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
+gain (geometric mean over 1 of 1 points): 2.107 (+110.7%, 1 points outside noise)
+
+result:
+  metric: rows per second over the whole pinned text sample, on 16 pinned CPUs
+  unit: rows/s
+  repeats: 3
+  baseline: 3885.0
+  value: 8184.6
+  conditions: 'reference row inkling2-small-data-processing-cpu16 (scripts/benchmarks/reference/rows.yaml), CPU only, 16 map
+    workers on CPUs 0-15, a cold run of the whole sample per launch, one discarded warm-up launch per side, 3 interleaved
+    repeats per side, base db5cca3f2f529557a50dc9c76d116469dfbbdb32, gain 2.1067 (+110.67%): the geometric mean of the speedups
+    of the 1 points both sides fit, a point within noise counted as 1.0 (none). Not measured: none. Checks passed on every
+    repeat: inputs, batch_digests, cold_launches, whole_launch. Seconds from launch to exit, the median base/head and the
+    head''s warm-up launch: whole sample 43.0/29.1, 32.7. Seconds the head''s median saves in the clock and from launch to
+    exit: whole sample 13.5/13.9. The head''s warm-up launch in the clock over its measured median: whole sample 1.04. CPU
+    seconds in the clock per pinned CPU and second, the median base/head: whole sample 0.67/0.63 by process tree, -/- by cgroup.'
+  points:
+  - label: whole sample
+    baseline: 3885.0
+    value: 8184.6
+
+
+
+
+================ FINAL SUMMARY ================
+
+=== REPORT: qwen3-4b-tokenization-cpu16 (rc=0) ===
+qwen3-4b-tokenization-cpu16: base db5cca3f2f52, head 9326b6812045
+CPU only: 16 map workers on CPUs 0-15
+point                   base text-tokens/s  head text-tokens/s  speedup  checks
+whole sample                   3,723,341.3         7,738,689.5    2.078  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
+gain (geometric mean over 1 of 1 points): 2.078 (+107.8%, 1 points outside noise)
+
+result:
+  metric: text-tokens per second over the whole pinned text sample, on 16 pinned CPUs
+  unit: text-tokens/s
+  repeats: 3
+  baseline: 3723341.3
+  value: 7738689.5
+  conditions: 'reference row qwen3-4b-tokenization-cpu16 (scripts/benchmarks/reference/rows.yaml), CPU only, 16 map workers
+    on CPUs 0-15, a cold run of the whole sample per launch, one discarded warm-up launch per side, 3 interleaved repeats
+    per side, base db5cca3f2f529557a50dc9c76d116469dfbbdb32, gain 2.0784 (+107.84%): the geometric mean of the speedups of
+    the 1 points both sides fit, a point within noise counted as 1.0 (none). Not measured: none. Checks passed on every repeat:
+    inputs, batch_digests, cold_launches, whole_launch. Seconds from launch to exit, the median base/head and the head''s
+    warm-up launch: whole sample 56.6/40.1, 46.4. Seconds the head''s median saves in the clock and from launch to exit: whole
+    sample 14.5/16.5. The head''s warm-up launch in the clock over its measured median: whole sample 1.01. CPU seconds in
+    the clock per pinned CPU and second, the median base/head: whole sample 0.69/0.69 by process tree, -/- by cgroup.'
+  points:
+  - label: whole sample
+    baseline: 3723341.3
+    value: 7738689.5
+
+
+
+
+=== REPORT: qwen3-4b-data-processing-cpu16 (rc=0) ===
+qwen3-4b-data-processing-cpu16: base db5cca3f2f52, head 9326b6812045
+CPU only: 16 map workers on CPUs 0-15
+point                          base rows/s         head rows/s  speedup  checks
+whole sample                       3,476.9             7,238.5    2.082  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
+gain (geometric mean over 1 of 1 points): 2.082 (+108.2%, 1 points outside noise)
+
+result:
+  metric: rows per second over the whole pinned text sample, on 16 pinned CPUs
+  unit: rows/s
+  repeats: 3
+  baseline: 3476.9
+  value: 7238.5
+  conditions: 'reference row qwen3-4b-data-processing-cpu16 (scripts/benchmarks/reference/rows.yaml), CPU only, 16 map workers
+    on CPUs 0-15, a cold run of the whole sample per launch, one discarded warm-up launch per side, 3 interleaved repeats
+    per side, base db5cca3f2f529557a50dc9c76d116469dfbbdb32, gain 2.0819 (+108.19%): the geometric mean of the speedups of
+    the 1 points both sides fit, a point within noise counted as 1.0 (none). Not measured: none. Checks passed on every repeat:
+    inputs, batch_digests, cold_launches, whole_launch. Seconds from launch to exit, the median base/head and the head''s
+    warm-up launch: whole sample 53.0/38.1, 40.6. Seconds the head''s median saves in the clock and from launch to exit: whole
+    sample 14.9/14.9. The head''s warm-up launch in the clock over its measured median: whole sample 1.01. CPU seconds in
+    the clock per pinned CPU and second, the median base/head: whole sample 0.68/0.68 by process tree, -/- by cgroup.'
+  points:
+  - label: whole sample
+    baseline: 3476.9
+    value: 7238.5
+
+
+
+
+=== REPORT: gpt-oss-20b-data-processing-cpu16 (rc=0) ===
+gpt-oss-20b-data-processing-cpu16: base db5cca3f2f52, head 9326b6812045
+CPU only: 16 map workers on CPUs 0-15
+point                          base rows/s         head rows/s  speedup  checks
+whole sample                       4,072.7             8,293.2    2.036  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
+gain (geometric mean over 1 of 1 points): 2.036 (+103.6%, 1 points outside noise)
+
+result:
+  metric: rows per second over the whole pinned text sample, on 16 pinned CPUs
+  unit: rows/s
+  repeats: 3
+  baseline: 4072.7
+  value: 8293.2
+  conditions: 'reference row gpt-oss-20b-data-processing-cpu16 (scripts/benchmarks/reference/rows.yaml), CPU only, 16 map
+    workers on CPUs 0-15, a cold run of the whole sample per launch, one discarded warm-up launch per side, 3 interleaved
+    repeats per side, base db5cca3f2f529557a50dc9c76d116469dfbbdb32, gain 2.0363 (+103.63%): the geometric mean of the speedups
+    of the 1 points both sides fit, a point within noise counted as 1.0 (none). Not measured: none. Checks passed on every
+    repeat: inputs, batch_digests, cold_launches, whole_launch. Seconds from launch to exit, the median base/head and the
+    head''s warm-up launch: whole sample 42.0/29.3, 30.9. Seconds the head''s median saves in the clock and from launch to
+    exit: whole sample 12.5/12.7. The head''s warm-up launch in the clock over its measured median: whole sample 1.02. CPU
+    seconds in the clock per pinned CPU and second, the median base/head: whole sample 0.62/0.61 by process tree, -/- by cgroup.'
+  points:
+  - label: whole sample
+    baseline: 4072.7
+    value: 8293.2
+
+
+
+
+=== REPORT: inkling2-small-data-processing-cpu16 (rc=0) ===
+inkling2-small-data-processing-cpu16: base db5cca3f2f52, head 9326b6812045
+CPU only: 16 map workers on CPUs 0-15
+point                          base rows/s         head rows/s  speedup  checks
+whole sample                       3,885.0             8,184.6    2.107  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
+gain (geometric mean over 1 of 1 points): 2.107 (+110.7%, 1 points outside noise)
+
+result:
+  metric: rows per second over the whole pinned text sample, on 16 pinned CPUs
+  unit: rows/s
+  repeats: 3
+  baseline: 3885.0
+  value: 8184.6
+  conditions: 'reference row inkling2-small-data-processing-cpu16 (scripts/benchmarks/reference/rows.yaml), CPU only, 16 map
+    workers on CPUs 0-15, a cold run of the whole sample per launch, one discarded warm-up launch per side, 3 interleaved
+    repeats per side, base db5cca3f2f529557a50dc9c76d116469dfbbdb32, gain 2.1067 (+110.67%): the geometric mean of the speedups
+    of the 1 points both sides fit, a point within noise counted as 1.0 (none). Not measured: none. Checks passed on every
+    repeat: inputs, batch_digests, cold_launches, whole_launch. Seconds from launch to exit, the median base/head and the
+    head''s warm-up launch: whole sample 43.0/29.1, 32.7. Seconds the head''s median saves in the clock and from launch to
+    exit: whole sample 13.5/13.9. The head''s warm-up launch in the clock over its measured median: whole sample 1.04. CPU
+    seconds in the clock per pinned CPU and second, the median base/head: whole sample 0.67/0.63 by process tree, -/- by cgroup.'
+  points:
+  - label: whole sample
+    baseline: 3885.0
+    value: 8184.6
+
+
+
+Stopping app - local entrypoint completed.
+[modal-client] 2026-12-03T10:55:05+0700 Timed out waiting for final app logs.
+✓ App completed. View run at 
+https://modal.com/apps/mhmotoki/main/ap-2V88QZsjK7nfb5EFhkyn3t

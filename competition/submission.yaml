@@ -73,9 +73,9 @@ trajectories: []
 builds_on: []
 writeup: ""
 artifacts:
-  - "competition/artifacts/modal_opt_cpu_wave3.log"
-  - "competition/artifacts/modal_opt_cpu_wave3_all8.log"
-  - "competition/artifacts/modal_opt_cpu_wave3_spark.log"
+  - "competition/artifacts/modal_opt_cpu_wave3.txt"
+  - "competition/artifacts/modal_opt_cpu_wave3_all8.txt"
+  - "competition/artifacts/modal_opt_cpu_wave3_spark.txt"
 agents:
   - {name: "Antigravity", model: "gemini-4-neon"}
   - {name: "Claude Code", model: "claude-opus-5.5"}
