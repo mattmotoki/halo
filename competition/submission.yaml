@@ -3,23 +3,25 @@ schema: 1
 track: "opt-hf"
 partner_tracks:
   - "modal"
-title: "Linux fork worker pool, dynamic batch queue, piped Arrow IPC, and fused bitmap BFD for offline dataset preparation"
+title: "Linux fork worker pool, dynamic batch queue, piped Arrow IPC, and bitmap BFD for offline dataset preparation"
 description: >-
   Replaces the Python-bound Hugging Face Datasets `map` tokenization and packing loop in Halo's
   offline raw-text dataset preparation (`halo/data/preprocessed/raw_text.py`, `tokenization.py`,
-  `text_packing.py`, `preparation.py`) with two complementary CPU execution paths: (1) for
-  multi-worker Linux runs (`num_proc > 1`), a `fork` worker pool with copy-on-write tokenizer and
-  input table sharing, dynamic work-stealing batch queue, bitmap-accelerated Best-Fit Decreasing
-  (BFD) packing, and direct piped Arrow IPC shard writing without redundant Python serialization
-  round-trips; and (2) for single-process or non-Linux fallback runs, an in-process Rust Rayon
-  batched raw-text tokenization path overlapped with bitmap BFD packing. Verified bit-exact
-  (`inputs ok`, `batch_digests ok`, `cold_launches ok`, `whole_launch ok`) on 1x H200 host
-  (`Intel Xeon Platinum 8488C`, 16 pinned CPUs: `3,303.4` to `6,752.2 rows/s`, `2.044x` / `+104.4%`,
-  `qwen3-4b-data-processing-cpu16-result.json`) and on Modal 16-CPU containers across 9 of 16
-  official CPU reference rows: all 8 of 8 data-processing rows across all 8 Halo model families
-  (`1.923x` to `2.470x`, `2.14x` / `2.138x` geomean; primary `2.082x`) plus 1 of 8 tokenization
-  rows (`qwen3-4b-tokenization-cpu16`, `2.078x`), `2.13x` (`2.132x`) geomean across all 9 measured
-  rows.
+  `text_packing.py`, `preparation.py`) with three CPU execution modes: (1) for multi-worker Linux
+  runs (`num_proc > 1` with `fork`), a `fork` worker pool with copy-on-write tokenizer and input
+  sharing, a dynamic work-stealing batch queue, bitmap-accelerated Best-Fit Decreasing (BFD)
+  packing, and Arrow IPC buffers streamed over pipes to the parent process (which retains the
+  decoded batches, concatenates them into an `InMemoryTable`, and saves the dataset to disk); (2)
+  for multi-worker non-Linux or non-fork fallback (`num_proc > 1`), in-process Rust Rayon batched
+  raw-text tokenization overlapped with bitmap BFD packing; and (3) for single-worker runs
+  (`num_proc == 1`), serial batch tokenization with tokenizer parallelism disabled followed by
+  bitmap BFD packing. Verified bit-exact (`inputs ok`, `batch_digests ok`, `cold_launches ok`,
+  `whole_launch ok`) on 1x H200 host (`Intel Xeon Platinum 8488C`, 16 pinned CPUs: `3,303.4` to
+  `6,752.2 rows/s`, `2.044x` / `+104.4%`, `qwen3-4b-data-processing-cpu16-result.json`) and on
+  Modal 16-CPU containers across 9 of 16 official CPU reference rows: all 8 of 8 data-processing
+  rows across all 8 Halo model families (`1.923x` to `2.470x`, `2.14x` / `2.138x` geomean; primary
+  `2.082x`) plus 1 of 8 tokenization rows (`qwen3-4b-tokenization-cpu16`, `2.078x`), `2.13x`
+  (`2.132x`) geomean across all 9 measured rows.
 base_commit: "db5cca3f2f529557a50dc9c76d116469dfbbdb32"
 
 run:
@@ -91,7 +93,7 @@ notes: >-
   Primary manifest numbers come directly from the committed machine-readable
   `competition/artifacts/qwen3-4b-data-processing-cpu16-result.json` on an H200 host (Intel Xeon
   Platinum 8488C, 16 pinned CPUs: `2.044x`, cold single-point `compare.py measure` verified in
-  71.6 s from empty cache/scratch at 6,854.5 rows/s, `batch_digests_sha256`
+  71.6 s from empty HF cache/scratch at 6,854.5 rows/s, `batch_digests_sha256`
   `67589e2129ce273b4c4fe5f8ac9929d8f921432493d29c87711ccf27cf3023ee`). On Modal 16-CPU containers,
   the exact same code achieved `2.082x` (`3,476.9` to `7,238.5 rows/s`) on
   `qwen3-4b-data-processing-cpu16`, `2.138x` (`2.14x`) geomean across all 8 of 8 data-processing
@@ -100,10 +102,12 @@ notes: >-
   `rows.yaml`), with bit-identical `batch_digests` on every repeat.
 limitations: >-
   Targets offline raw-text tokenization and packed dataset preparation (`prepare_dataset.py`) on
-  Linux multi-core CPUs. The `fork` worker path shares the parent's memory-mapped Arrow input table
-  via copy-on-write and retains the parent process's resident memory footprint across forked workers
-  until shard completion; non-Linux platforms and single-process runs fall back cleanly to the
-  in-process Rayon path. Does not alter GPU training step time or multimodal preprocessing.
+  multi-core CPUs. The `fork` worker path relies on Linux copy-on-write for the parent's input
+  table, and the parent process holds all decoded Arrow output batches in RAM before concatenating
+  them into an `InMemoryTable` and saving to disk, so peak parent RAM scales with the complete
+  output dataset size. Multi-worker non-Linux/non-fork runs fall back to overlapped in-process
+  Rayon tokenization and BFD packing; single-worker (`num_proc == 1`) runs serially with tokenizer
+  parallelism disabled. Does not alter GPU training step time or multimodal preprocessing.
 extra:
   model: "Qwen/Qwen3-4B-Instruct-2507"
   reference_row: "qwen3-4b-data-processing-cpu16"
