@@ -1,7 +1,8 @@
 schema: 1
 
 track: "opt-inkling"
-partner_tracks: []
+partner_tracks:
+  - "modal"
 title: "Fused Triton kernels and batched FlexAttention for Inkling-2-Mini LoRA SFT"
 description: >-
   Replaces the hot-path eager PyTorch operations in Halo's Inkling-2-Mini training loop with four
@@ -56,11 +57,11 @@ result:
     32k, batch 1 - (- to -)/-; seq 32k, largest batch that fits (1) - (- to -)/-. The update record, printed and not judged:
     the fewest parameters an optimizer step ran over while they held a gradient, base/head, and whether every repeat''s optimizer
     steps matched the first base repeat''s: seq 1k, batch 1 240/240, as the first base repeat; seq 1k, largest batch that
-    fits (16) 240/240, as the first base repeat; seq 2k, batch 1 240/240, as the first base repeat; seq 2k, largest batch
-    that fits (8) 240/240, as the first base repeat; seq 4k, batch 1 240/240, as the first base repeat; seq 4k, largest batch
-    that fits (5) 240/240, as the first base repeat; seq 8k, batch 1 240/240, as the first base repeat; seq 8k, largest batch
-    that fits (2) 240/240, as the first base repeat; seq 16k, batch 1 240/240, as the first base repeat; seq 16k, largest
-    batch that fits (1) 240/240, as the first base repeat.'
+    fits (16) 240/240, as the first base repeat; seq 2k, batch 1 240/240, as the first base repeat; seq 2k, largest batch that
+    fits (8) 240/240, as the first base repeat; seq 4k, batch 1 240/240, as the first base repeat; seq 4k, largest batch that
+    fits (5) 240/240, as the first base repeat; seq 8k, batch 1 240/240, as the first base repeat; seq 8k, largest batch that
+    fits (2) 240/240, as the first base repeat; seq 16k, batch 1 240/240, as the first base repeat; seq 16k, largest batch that
+    fits (1) 240/240, as the first base repeat.'
   points:
   - {label: "seq 1k, batch 1", baseline: 1163.9, value: 1308.4}
   - {label: "seq 1k, largest batch that fits (16)", baseline: 2695.9, value: 5942.8}
@@ -92,7 +93,10 @@ finetune:
   post: ""
 
 partner:
-  used: ""
+  used: >-
+    Modal 1x H200 ephemeral containers ran iterative Wave 1-4 kernel profiling, Triton ablation,
+    and paired `compare.py run` development benchmarks prior to the final official 12-point sweep
+    and cold `measure` verification on Hugging Face Jobs 1x H200.
   url: ""
   video: ""
 
@@ -111,15 +115,16 @@ notes: >-
   `message_gate.py` resolved a seq 1k, batch 1 loss-band failure; all 7 reference checks (including
   `step1_loss`, `loss_band`, and `loss_mean`) pass across all 9 feasible shapes (3 repeats/side),
   with step-1 gradient norm medians within -3.27% to +2.27% of base. Cold single-point
-  `compare.py measure --point 1024x16` from an empty HF/Triton cache and scratch directory took
-  247.5 s (~4.1 min; 5,901.0 tok/s/GPU, 104.47 GiB peak VRAM); the full 12-point 3-repeat sweep took
+  `compare.py measure --point 1024x16` from a fresh HF cache and scratch directory took 247.5 s
+  (~4.1 min; 5,901.0 tok/s/GPU, 104.47 GiB peak VRAM); the full 12-point 3-repeat sweep took
   10,489 s (~2h 55m).
 limitations: >-
-  Measured on 1x NVIDIA H200 (141 GiB) with `inkling2-mini-sft-lora-1gpu` (LoRA r16 on text attention,
-  frozen dequantized bf16 experts). seq 32k, batch 1 still OOMs on both base and head on a single
-  141 GiB H200. The custom Triton residual and message-gate backward autograd functions support
-  first-order differentiation only (no double backward). Multi-GPU EP/FSDP2 Inkling-2-Small/Large
-  layouts were not benchmarked on H200.
+  Measured on 1x NVIDIA H200 (143,771 MiB / ~140.4 GiB exposed) with `inkling2-mini-sft-lora-1gpu`
+  (LoRA r16 on text attention, frozen dequantized bf16 experts). `seq 32k, batch 1` ran out of
+  memory on both base and head on this H200. All five custom Triton autograd paths
+  (`attention_residual.py`, `message_gate.py`, `short_conv.py`, `attention_sink.py`, and
+  `fused_glu.py`) support first-order differentiation only (no double backward). Multi-GPU
+  EP/FSDP2 Inkling-2-Small/Large layouts were not benchmarked on H200.
 extra:
   model: "thinkingmachines/Inkling-2-Mini"
   reference_row: "inkling2-mini-sft-lora-1gpu"
