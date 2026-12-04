@@ -5,16 +5,16 @@ partner_tracks: []
 title: "Fused Triton kernels and batched FlexAttention for Inkling-2-Mini LoRA SFT"
 description: >-
   Replaces the hot-path eager PyTorch operations in Halo's Inkling-2-Mini training loop with four
-  exact-parity Triton kernels and a batched FlexAttention path: (1) packed Triton soft-capped SwiGLU
+  Triton kernels and a batched FlexAttention path: (1) packed Triton soft-capped SwiGLU
   forward+backward (`halo/kernels/fused_glu.py`), (2) streaming tiled-H Triton block-attention residual
-  with IEEE `1/sqrt` RMSNorm (`halo/kernels/attention_residual.py`), (3) fused Triton message gate
-  with IEEE `1/sqrt` RMSNorm (`halo/kernels/message_gate.py`), (4) token-major Triton short-convolution
-  (`halo/kernels/short_conv.py`), and (5) batched FlexAttention with zero-copy QKV layout and fused
-  Triton sink-scale-transpose (`halo/kernels/attention_sink.py`,
+  with `1.0 / tl.sqrt(...)` RMSNorm (`halo/kernels/attention_residual.py`), (3) fused Triton message
+  gate with `1.0 / tl.sqrt(...)` RMSNorm (`halo/kernels/message_gate.py`), (4) token-major Triton
+  short-convolution (`halo/kernels/short_conv.py`), and (5) batched FlexAttention with zero-copy QKV
+  layout and fused Triton sink-scale-transpose (`halo/kernels/attention_sink.py`,
   `halo/models/attention/inkling2_relative_flex.py`). On 1x H200 across the official 12-point
   `inkling2-mini-sft-lora-1gpu` reference row, throughput rises 1.591x (+59.1% geomean over all 9
-  feasible points, up to 2.204x at 1024x16) and peak VRAM drops by up to 18.3 GiB (136.6 to 118.3 GiB
-  at 4096x5), passing all 7 correctness checks on every repeat with matching step-1 gradient norms.
+  feasible points, up to 2.204x at 1024x16) and peak VRAM drops by up to 18.37 GiB (136.64 to
+  118.27 GiB at 4096x5), passing all 7 reference checks across all 9 feasible points (3 repeats/side).
 base_commit: "db5cca3f2f529557a50dc9c76d116469dfbbdb32"
 
 run:
@@ -22,7 +22,7 @@ run:
   config: "scripts/benchmarks/reference/configs/inkling2-mini-sft-lora-1gpu.yaml"
   gpus: 1
   hardware: "H200"
-  minutes: 4
+  minutes: 5
 
 result:
   metric: tokens per second per GPU, geometric mean over the reference row's points
@@ -107,14 +107,16 @@ agents:
   - {name: "Claude Code", model: "claude-opus-5.5"}
   - {name: "Codex CLI", model: "gpt-6.2-astra"}
 notes: >-
-  Every kernel preserves numerical parity with PyTorch eager: replacing approximate `tl.rsqrt` with
-  IEEE `1.0 / tl.sqrt(...)` in the RMSNorm passes of `attention_residual.py` and `message_gate.py`
-  eliminated a looped-MoE router boundary flip at seq 1k, batch 1 (`step1_grad_norm` delta -0.11% vs
-  base; all 7 checks pass across all 9 feasible points).
+  Replacing `tl.rsqrt` with `1.0 / tl.sqrt(...)` in the RMSNorm passes of `attention_residual.py` and
+  `message_gate.py` resolved a seq 1k, batch 1 loss-band failure; all 7 reference checks (including
+  `step1_loss`, `loss_band`, and `loss_mean`) pass across all 9 feasible shapes (3 repeats/side),
+  with step-1 gradient norm medians within -3.27% to +2.27% of base.
 limitations: >-
   Measured on 1x NVIDIA H200 (141 GiB) with `inkling2-mini-sft-lora-1gpu` (LoRA r16 on text attention,
   frozen dequantized bf16 experts). seq 32k, batch 1 still OOMs on both base and head on a single
-  141 GiB H200. Multi-GPU EP/FSDP2 Inkling-2-Small/Large layouts were not benchmarked on H200.
+  141 GiB H200. The custom Triton residual and message-gate backward autograd functions support
+  first-order differentiation only (no double backward). Multi-GPU EP/FSDP2 Inkling-2-Small/Large
+  layouts were not benchmarked on H200.
 extra:
   model: "thinkingmachines/Inkling-2-Mini"
   reference_row: "inkling2-mini-sft-lora-1gpu"
