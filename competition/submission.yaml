@@ -108,7 +108,7 @@ artifacts:
   - "competition/artifacts/inkling2-mini-sft-lora-1gpu-result.json"
 agents:
   - {name: "Antigravity", model: "gemini-4-neon"}
-  - {name: "Claude Code", model: "claude-opus-5.5"}
+  - {name: "Antigravity CLI", model: "gemini-4-carbon"}
   - {name: "Codex CLI", model: "gpt-6.2-astra"}
 notes: >-
   Measured inside `public.ecr.aws/whitecircle/halo:hopper-1.3.0` (Halo 1.3.0). Replacing `tl.rsqrt`
