@@ -225,3 +225,7 @@ def test_bake_without_eos_checks_rejections_after_encoding(tmp_path, monkeypatch
         "input_ids": [tokenizer.convert_tokens_to_ids(["w1", "w2", "w3"])],
         "seq_lengths": [[2, 1]],
     }
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))
