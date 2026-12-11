@@ -28,7 +28,18 @@ from halo.env import env_pinned
 from halo.runtime.ranks import get_global_world_size
 
 _encoding_lock = Lock()
-_rayon_used = False
+_rayon_used_pid: int | None = None
+_forked_child = False
+
+
+def _reset_after_fork_in_child() -> None:
+    global _encoding_lock, _forked_child
+    _encoding_lock = Lock()
+    _forked_child = True
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_reset_after_fork_in_child)
 
 
 def _supports_fork() -> bool:
@@ -36,7 +47,8 @@ def _supports_fork() -> bool:
     return (
         sys.platform == "linux"
         and "fork" in mp.get_all_start_methods()
-        and not _rayon_used
+        and _rayon_used_pid is None
+        and not _forked_child
         and not mp.current_process().daemon
         and threading.current_thread() is threading.main_thread()
         and threading.active_count() == 1
@@ -257,7 +269,7 @@ def build_raw_text_dataset(
     dataset: Dataset, tokenizer: PreTrainedTokenizer, config: PreprocessingConfig, *, pack: bool
 ) -> tuple[Dataset, int]:
     """Build in-memory Arrow chunks and return the number of accepted documents."""
-    global _rayon_used
+    global _rayon_used_pid
     text = _accepted_text(dataset, config.text_field)
     num_batches = (len(text) + PACK_BATCH_ROWS - 1) // PACK_BATCH_ROWS
     eos_id = tokenizer.eos_token_id if config.append_eos else None
@@ -286,14 +298,24 @@ def build_raw_text_dataset(
                 batches = (
                     batch.column(0).to_pylist() for batch in text.with_format("arrow").iter(batch_size=PACK_BATCH_ROWS)
                 )
-                _rayon_used |= workers > 1
-                # Rayon reads its global pool size only on first use.
+                pid = os.getpid()
+                forked_child = _forked_child or (_rayon_used_pid is not None and _rayon_used_pid != pid)
+                caller_disabled = os.environ.get("TOKENIZERS_PARALLELISM", "").strip().lower() in (
+                    "0",
+                    "false",
+                    "no",
+                    "off",
+                )
+                use_rayon = workers > 1 and not forked_child and not caller_disabled
+                if use_rayon:
+                    _rayon_used_pid = pid
+                # Rayon reads its global pool size only on first use; any forked child must stay serial.
                 rayon_threads = os.environ.get("RAYON_NUM_THREADS", str(workers))
                 with (
-                    env_pinned("TOKENIZERS_PARALLELISM", "true" if workers > 1 else "false"),
+                    env_pinned("TOKENIZERS_PARALLELISM", "true" if use_rayon else "false"),
                     env_pinned("RAYON_NUM_THREADS", rayon_threads),
                 ):
-                    tables = _build_text_tables(batches, encode, build_table, workers)
+                    tables = _build_text_tables(batches, encode, build_table, workers if use_rayon else 1)
         table = pa.concat_tables(tables)
         if not pack:
             table = _with_attention_mask(table)

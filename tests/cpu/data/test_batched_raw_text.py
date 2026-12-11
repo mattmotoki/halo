@@ -2,6 +2,7 @@
 """Offline fast-tokenizer batches preserve the scalar raw-text contract."""
 
 import os
+import signal
 import subprocess
 import sys
 from multiprocessing import active_children
@@ -229,6 +230,20 @@ def _verify_fork_batch_processes(source, output):
     finally:
         stop.set()
         background.join()
+
+    # A caller-forked child created after in-process Rayon ran in the parent must stay serial and never hang.
+    small = Dataset.from_dict({"text": ["alpha beta", "gamma delta"] * 5})
+    expected_small = tokenize_dataset(small, _fast_tokenizer(), _config(num_proc=1))
+    child_pid = os.fork()
+    if child_pid == 0:
+        signal.alarm(10)
+        try:
+            child_result = tokenize_dataset(small, _fast_tokenizer(), _config(num_proc=2))
+            os._exit(0 if child_result[:] == expected_small[:] else 2)
+        except BaseException:
+            os._exit(3)
+    _, status = os.waitpid(child_pid, 0)
+    assert os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="fork batch workers run on Linux")
