@@ -300,13 +300,7 @@ def build_raw_text_dataset(
                 )
                 pid = os.getpid()
                 forked_child = _forked_child or (_rayon_used_pid is not None and _rayon_used_pid != pid)
-                caller_disabled = os.environ.get("TOKENIZERS_PARALLELISM", "").strip().lower() in (
-                    "0",
-                    "false",
-                    "no",
-                    "off",
-                )
-                use_rayon = workers > 1 and not forked_child and not caller_disabled
+                use_rayon = workers > 1 and not forked_child
                 if use_rayon:
                     _rayon_used_pid = pid
                 # Rayon reads its global pool size only on first use; any forked child must stay serial.
