@@ -115,7 +115,7 @@ notes: >-
   with `1.0 / tl.sqrt(...)` in the RMSNorm passes of `attention_residual.py` and `message_gate.py`
   resolved a seq 1k, batch 1 loss-band failure; all 7 reference checks (including `step1_loss`,
   `loss_band`, and `loss_mean`) pass across all 9 feasible shapes (3 repeats/side), with step-1
-  gradient norm medians within -3.27% to +2.27% of base. Cold single-point
+  gradient norm medians ranging from -3.27% to +2.27% (rounded) of base. Cold single-point
   `compare.py measure --point 1024x16` from a fresh HF cache and scratch directory took 247.5 s
   (~4.1 min; 5,901.0 tok/s/GPU, 104.47 GiB peak VRAM); the full 12-point 3-repeat sweep took
   10,489 s (~2h 55m).
