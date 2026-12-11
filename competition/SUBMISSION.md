@@ -18,7 +18,7 @@ Halo's offline raw-text dataset preparation (`scripts/before_training/prepare_da
 2. **Multi-worker non-Linux / non-fork fallback (`num_proc > 1`):** In-process Rust Rayon batched tokenization overlapped with bitmap BFD packing.
 3. **Single-worker mode (`num_proc == 1`):** Serial batch tokenization with tokenizer parallelism disabled, followed by bitmap BFD packing.
 
-Output batches are bit-exact with base (`batch_digests ok` on every repeat) while staying within the pinned 16-CPU budget (`0.72/0.74` CPU-s/core-s by both process tree and cgroup on the H200 host). An `os.register_at_fork` post-Rayon guard ensures any caller process that forks after Rayon initialization automatically stays serial instead of deadlocking (verified by a dedicated `os.fork()` regression test inside the 52-test CPU suite).
+Output batches are bit-exact with base (`batch_digests ok` on every repeat) while staying within the pinned 16-CPU budget (`0.72/0.74` CPU-s/core-s by both process tree and cgroup on the H200 host). An `os.register_at_fork` post-Rayon guard ensures any caller process that forks after Rayon initialization automatically stays serial instead of deadlocking (verified by a post-Rayon `os.fork()` regression case inside `test_fork_batch_workers_keep_row_order_and_join_even_after_a_crash` across 4 targeted CPU data-pipeline test modules).
 
 ## Result
 

@@ -97,11 +97,13 @@ notes: >-
   Primary manifest numbers come directly from the committed machine-readable
   `competition/artifacts/qwen3-4b-data-processing-cpu16-result.json` on an H200 host inside
   `public.ecr.aws/whitecircle/halo:hopper-1.3.0` (Halo 1.3.0; Intel Xeon Platinum 8581C, 16 pinned
-  CPUs: `1.959x`, all 4 checks OK; `52 passed, 28 subtests passed` in `52.85 s`, including an
-  `os.fork()` post-Rayon regression test; cold single-point `compare.py measure` verified in
-  `101.3 s` total / `29.3 s` launch from empty HF cache & scratch at `7,045.2 rows/s`,
-  `batch_digests_sha256` `67589e2129ce273b4c4fe5f8ac9929d8f921432493d29c87711ccf27cf3023ee`,
-  recorded in `competition/artifacts/qwen3-4b-data-processing-cpu16-cold-receipt.txt`). On Modal
+  CPUs: `1.959x`, all 4 checks OK; 4 targeted CPU data-pipeline test modules passed with
+  `52 passed, 28 subtests passed` in `52.85 s`, including an `os.fork()` post-Rayon regression
+  case inside `test_fork_batch_workers_keep_row_order_and_join_even_after_a_crash`; cold
+  single-point `compare.py measure` verified in `101.3 s` total / `29.3 s` launch from empty HF
+  cache & scratch at `7,045.2 rows/s`, `batch_digests_sha256`
+  `67589e2129ce273b4c4fe5f8ac9929d8f921432493d29c87711ccf27cf3023ee`, recorded in
+  `competition/artifacts/qwen3-4b-data-processing-cpu16-cold-receipt.txt`). On Modal
   16-CPU containers (Wave 3 cross-family sweep prior to the no-op-on-normal-runs caller-fork guard),
   the optimization achieved `2.082x` (`3,476.9` to `7,238.5 rows/s`) on
   `qwen3-4b-data-processing-cpu16`, `2.138x` (`2.14x`) geomean across all 8 of 8 data-processing
