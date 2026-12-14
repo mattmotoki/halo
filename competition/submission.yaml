@@ -75,13 +75,14 @@ partner:
     (all 8 data-processing rows across all 8 Halo model families plus `qwen3-4b-tokenization-cpu16`,
     9 of 16 total CPU rows in `rows.yaml`, `2.132x` geomean across all 9 measured rows, `2.138x`
     across the 8 data-processing rows) plus iterative Wave 1-3 profiling runs.
-  url: ""
+  url: "https://huggingface.co/spaces/mattmotoki/halo-opt-cpu-bake"
   video: ""
 
-final_review: false
-trajectories: []
+final_review: true
+trajectories:
+  - "https://huggingface.co/datasets/mattmotoki/halo-agent-trajectories/resolve/main/trajectories-opt-cpu-bake.tar.gz"
 builds_on: []
-writeup: ""
+writeup: "https://huggingface.co/spaces/mattmotoki/halo-opt-cpu-bake"
 artifacts:
   - "competition/artifacts/qwen3-4b-data-processing-cpu16-result.json"
   - "competition/artifacts/qwen3-4b-data-processing-cpu16-cold-receipt.txt"

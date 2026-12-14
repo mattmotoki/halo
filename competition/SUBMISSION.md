@@ -51,4 +51,4 @@ Applies to offline raw-text tokenization and packed dataset preparation (`prepar
 
 ## Acknowledgment
 
-- Rules read and accepted by: <!-- @mattmotoki, YYYY-MM-DD -->
+- Rules read and accepted by: @mattmotoki, 2026-12-14
