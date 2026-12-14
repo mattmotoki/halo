@@ -48,4 +48,4 @@ Measured on 1× H200 (`143,771 MiB` / `~140.4 GiB`) for `inkling2-mini-sft-lora-
 
 ## Acknowledgment
 
-- Rules read and accepted by: <!-- @mattmotoki, YYYY-MM-DD -->
+- Rules read and accepted by: @mattmotoki, 2026-12-14

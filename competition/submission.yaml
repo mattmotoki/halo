@@ -97,13 +97,14 @@ partner:
     Modal 1x H200 ephemeral containers ran iterative Wave 1-4 kernel profiling, Triton ablation,
     and paired `compare.py run` development benchmarks prior to the final official 12-point sweep
     and cold `measure` verification on Hugging Face Jobs 1x H200.
-  url: ""
+  url: "https://huggingface.co/spaces/mattmotoki/halo-opt-inkling"
   video: ""
 
-final_review: false
-trajectories: []
+final_review: true
+trajectories:
+  - "https://huggingface.co/datasets/mattmotoki/halo-agent-trajectories/resolve/main/trajectories-opt-inkling-glu.tar.gz"
 builds_on: []
-writeup: ""
+writeup: "https://huggingface.co/spaces/mattmotoki/halo-opt-inkling"
 artifacts:
   - "competition/artifacts/inkling2-mini-sft-lora-1gpu-result.json"
 agents:
